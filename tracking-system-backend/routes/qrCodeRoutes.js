@@ -1,0 +1,692 @@
+const express = require("express");
+const router = express.Router();
+const pool = require("../config/db");
+const jwt = require("jsonwebtoken");
+const QRCode = require("qrcode");
+
+// ==================== Database Initialization ====================
+
+let qrCodesTableReady = false;
+let auditLogsTableReady = false;
+
+async function ensureQRCodesTable() {
+  if (qrCodesTableReady) return;
+
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS qr_codes (
+        id SERIAL PRIMARY KEY,
+        qr_code_value VARCHAR(500) UNIQUE NOT NULL,
+        dealer_id INTEGER,
+        status VARCHAR(50) NOT NULL DEFAULT 'Available',
+        activator_id VARCHAR(255),
+        activated_by_id INTEGER,
+        activated_date TIMESTAMP,
+        vehicle_id INTEGER REFERENCES vehicles(id) ON DELETE SET NULL,
+        assigned_date TIMESTAMP,
+        created_date TIMESTAMP DEFAULT NOW(),
+        created_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        updated_date TIMESTAMP DEFAULT NOW(),
+        CONSTRAINT valid_status CHECK (status IN ('Available', 'Assigned', 'Sold', 'Activated'))
+      )
+    `);
+
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_qr_dealer_id ON qr_codes(dealer_id)
+    `);
+
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_qr_activator_id ON qr_codes(activator_id)
+    `);
+
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_qr_status ON qr_codes(status)
+    `);
+
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_qr_vehicle_id ON qr_codes(vehicle_id)
+    `);
+
+    qrCodesTableReady = true;
+    console.log("QR codes table initialized");
+  } catch (err) {
+    console.error("Failed to ensure QR codes table:", err);
+  }
+}
+
+async function ensureAuditLogsTable() {
+  if (auditLogsTableReady) return;
+
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS qr_code_audit_logs (
+        id SERIAL PRIMARY KEY,
+        qr_code_id INTEGER REFERENCES qr_codes(id) ON DELETE CASCADE,
+        action VARCHAR(100) NOT NULL,
+        details JSONB,
+        performed_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        timestamp TIMESTAMP DEFAULT NOW(),
+        ip_address VARCHAR(45),
+        user_agent TEXT
+      )
+    `);
+
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_audit_qr_code_id ON qr_code_audit_logs(qr_code_id)
+    `);
+
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_audit_action ON qr_code_audit_logs(action)
+    `);
+
+    await pool.query(`
+      CREATE INDEX IF NOT EXISTS idx_audit_timestamp ON qr_code_audit_logs(timestamp)
+    `);
+
+    auditLogsTableReady = true;
+    console.log("Audit logs table initialized");
+  } catch (err) {
+    console.error("Failed to ensure audit logs table:", err);
+  }
+}
+
+// Initialize tables on module load
+ensureQRCodesTable();
+ensureAuditLogsTable();
+
+// ==================== Middleware ====================
+
+const verifyToken = (req, res, next) => {
+  const token = req.headers.authorization?.split(" ")[1];
+
+  if (!token) {
+    return res.status(401).json({ message: "No token provided" });
+  }
+
+  try {
+    const decoded = jwt.verify(token, process.env.JWT_SECRET || "your_secret_key");
+    req.user = decoded;
+    next();
+  } catch (err) {
+    return res.status(403).json({ message: "Invalid token" });
+  }
+};
+
+const verifyAdmin = (req, res, next) => {
+  if (!req.user || req.user.role !== "admin") {
+    return res.status(403).json({ message: "Admin access required" });
+  }
+  next();
+};
+
+// ==================== Audit Logging Helper ====================
+
+async function logAudit(qrCodeId, action, details, performedById, req) {
+  try {
+    const ipAddress = req.headers["x-forwarded-for"] || req.socket.remoteAddress || null;
+    const userAgent = req.headers["user-agent"] || null;
+
+    await pool.query(
+      `INSERT INTO qr_code_audit_logs (qr_code_id, action, details, performed_by_id, ip_address, user_agent)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [qrCodeId, action, JSON.stringify(details), performedById, ipAddress, userAgent]
+    );
+  } catch (err) {
+    console.error("Failed to log audit:", err);
+  }
+}
+
+// ==================== QR Code APIs ====================
+
+// 1. Generate QR Codes (Bulk)
+router.post("/generate", verifyToken, verifyAdmin, async (req, res) => {
+  const { quantity, dealerId } = req.body;
+
+  try {
+    if (!quantity || quantity < 1 || quantity > 1000) {
+      return res.status(400).json({ message: "Quantity must be between 1 and 1000" });
+    }
+
+    const generatedQRCodes = [];
+
+    for (let i = 0; i < quantity; i++) {
+      const qrValue = `QR-${Date.now()}-${Math.random().toString(36).substr(2, 9).toUpperCase()}`;
+
+      const result = await pool.query(
+        `INSERT INTO qr_codes (qr_code_value, dealer_id, status, created_by_id)
+         VALUES ($1, $2, 'Available', $3)
+         RETURNING id, qr_code_value`,
+        [qrValue, dealerId || null, req.user.id || req.user.userId]
+      );
+
+      const qrCodeId = result.rows[0].id;
+      generatedQRCodes.push({
+        id: qrCodeId,
+        qrValue: qrValue,
+        dealerId: dealerId || null,
+        status: "Available",
+      });
+
+      // Log generation
+      await logAudit(qrCodeId, "GENERATED", { dealerId }, req.user.id || req.user.userId, req);
+    }
+
+    res.json({
+      message: `${quantity} QR codes generated successfully`,
+      count: generatedQRCodes.length,
+      qrCodes: generatedQRCodes,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
+// 2. Assign QR Codes to Dealer (Bulk Scan)
+router.post("/assign-to-dealer", verifyToken, verifyAdmin, async (req, res) => {
+  const { qrCodes, dealerId } = req.body;
+
+  try {
+    if (!Array.isArray(qrCodes) || qrCodes.length === 0) {
+      return res.status(400).json({ message: "QR codes array is required" });
+    }
+
+    if (qrCodes.length > 20) {
+      return res.status(400).json({ message: "Maximum 20 QR codes can be assigned at once" });
+    }
+
+    if (!dealerId) {
+      return res.status(400).json({ message: "Dealer ID is required" });
+    }
+
+    const assignmentResults = [];
+    const failedCodes = [];
+
+    for (const qrValue of qrCodes) {
+      try {
+        // Check if QR code exists and is available
+        const checkResult = await pool.query(
+          `SELECT id, status FROM qr_codes WHERE qr_code_value = $1`,
+          [qrValue]
+        );
+
+        if (checkResult.rows.length === 0) {
+          failedCodes.push({
+            qrValue,
+            reason: "QR code not found",
+          });
+          continue;
+        }
+
+        const qrCode = checkResult.rows[0];
+
+        if (qrCode.status !== "Available") {
+          failedCodes.push({
+            qrValue,
+            reason: `QR code status is ${qrCode.status}, cannot reassign`,
+          });
+          continue;
+        }
+
+        // Update QR code with dealer assignment
+        await pool.query(
+          `UPDATE qr_codes
+           SET dealer_id = $1, status = 'Assigned', assigned_date = NOW(), updated_date = NOW()
+           WHERE id = $2`,
+          [dealerId, qrCode.id]
+        );
+
+        // Log assignment
+        await logAudit(
+          qrCode.id,
+          "ASSIGNED_TO_DEALER",
+          { dealerId, qrValue },
+          req.user.id || req.user.userId,
+          req
+        );
+
+        assignmentResults.push({
+          qrValue,
+          id: qrCode.id,
+          status: "Assigned",
+          dealerId,
+        });
+      } catch (err) {
+        console.error(`Error processing QR ${qrValue}:`, err);
+        failedCodes.push({
+          qrValue,
+          reason: "Error during assignment",
+        });
+      }
+    }
+
+    res.json({
+      message: "Bulk assignment completed",
+      assigned: assignmentResults.length,
+      failed: failedCodes.length,
+      assignmentResults,
+      failedCodes: failedCodes.length > 0 ? failedCodes : undefined,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
+// 3. Get QR Codes List with Filters
+router.get("/list", verifyToken, verifyAdmin, async (req, res) => {
+  try {
+    const { dealerId, activatorId, status, activatedDateFrom, activatedDateTo, page = 1, pageSize = 20 } = req.query;
+
+    const offset = (page - 1) * pageSize;
+    const conditions = [];
+    const values = [];
+    let paramCount = 1;
+
+    if (dealerId) {
+      conditions.push(`dealer_id = $${paramCount++}`);
+      values.push(dealerId);
+    }
+
+    if (activatorId) {
+      conditions.push(`activator_id = $${paramCount++}`);
+      values.push(activatorId);
+    }
+
+    if (status) {
+      conditions.push(`status = $${paramCount++}`);
+      values.push(status);
+    }
+
+    if (activatedDateFrom) {
+      conditions.push(`activated_date >= $${paramCount++}`);
+      values.push(activatedDateFrom);
+    }
+
+    if (activatedDateTo) {
+      conditions.push(`activated_date <= $${paramCount++}`);
+      values.push(activatedDateTo);
+    }
+
+    const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+
+    // Get total count
+    const countResult = await pool.query(
+      `SELECT COUNT(*) AS total FROM qr_codes ${whereClause}`,
+      values
+    );
+    const total = parseInt(countResult.rows[0].total, 10);
+    const totalPages = Math.ceil(total / pageSize);
+
+    // Get paginated results
+    values.push(pageSize);
+    values.push(offset);
+
+    const result = await pool.query(
+      `SELECT 
+        qr_codes.id,
+        qr_codes.qr_code_value,
+        qr_codes.dealer_id,
+        qr_codes.vehicle_id,
+        qr_codes.activator_id,
+        qr_codes.activated_by_id,
+        qr_codes.activated_date,
+        qr_codes.status,
+        qr_codes.assigned_date,
+        qr_codes.created_date,
+        vehicles.vehicle_number,
+        vehicles.vehicle_display_name,
+        users.first_name,
+        users.last_name
+       FROM qr_codes
+       LEFT JOIN vehicles ON qr_codes.vehicle_id = vehicles.id
+       LEFT JOIN users ON qr_codes.activated_by_id = users.id
+       ${whereClause}
+       ORDER BY qr_codes.created_date DESC
+       LIMIT $${paramCount} OFFSET $${paramCount + 1}`,
+      values
+    );
+
+    res.json({
+      data: result.rows,
+      page: parseInt(page, 10),
+      pageSize: parseInt(pageSize, 10),
+      total,
+      totalPages,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
+// 4. Get QR Code by Value (for scanning)
+router.get("/scan/:qrValue", async (req, res) => {
+  const { qrValue } = req.params;
+
+  try {
+    const result = await pool.query(
+      `SELECT 
+        qr_codes.id,
+        qr_codes.qr_code_value,
+        qr_codes.dealer_id,
+        qr_codes.vehicle_id,
+        qr_codes.activator_id,
+        qr_codes.status,
+        qr_codes.assigned_date,
+        qr_codes.activated_date,
+        vehicles.vehicle_number,
+        vehicles.vehicle_display_name
+       FROM qr_codes
+       LEFT JOIN vehicles ON qr_codes.vehicle_id = vehicles.id
+       WHERE qr_codes.qr_code_value = $1`,
+      [qrValue]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ message: "QR code not found" });
+    }
+
+    const qrCode = result.rows[0];
+
+    // Check if already activated
+    if (qrCode.status === "Activated") {
+      return res.status(409).json({
+        message: "QR code is already activated",
+        qrCode,
+      });
+    }
+
+    res.json(qrCode);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
+// 5. Activate QR Code and Tag to Vehicle
+router.post("/activate", verifyToken, async (req, res) => {
+  const { qrCodeId, vehicleId, activatorId } = req.body;
+
+  try {
+    if (!qrCodeId || !vehicleId || !activatorId) {
+      return res.status(400).json({
+        message: "QR Code ID, Vehicle ID, and Activator ID are required",
+      });
+    }
+
+    // Check QR code exists and is not already activated
+    const qrResult = await pool.query(
+      `SELECT id, status, vehicle_id FROM qr_codes WHERE id = $1`,
+      [qrCodeId]
+    );
+
+    if (qrResult.rows.length === 0) {
+      return res.status(404).json({ message: "QR code not found" });
+    }
+
+    const qrCode = qrResult.rows[0];
+
+    if (qrCode.status === "Activated") {
+      return res.status(409).json({ message: "QR code is already activated" });
+    }
+
+    // Check if vehicle exists
+    const vehicleResult = await pool.query(
+      `SELECT id FROM vehicles WHERE id = $1 AND COALESCE(is_deleted, false) = false`,
+      [vehicleId]
+    );
+
+    if (vehicleResult.rows.length === 0) {
+      return res.status(404).json({ message: "Vehicle not found" });
+    }
+
+    // Check if another QR code is already tagged to this vehicle
+    const existingQRResult = await pool.query(
+      `SELECT id FROM qr_codes WHERE vehicle_id = $1 AND status = 'Activated' AND id != $2`,
+      [vehicleId, qrCodeId]
+    );
+
+    if (existingQRResult.rows.length > 0) {
+      return res.status(409).json({
+        message: "Vehicle already has an activated QR code",
+      });
+    }
+
+    // Update QR code with activation details
+    await pool.query(
+      `UPDATE qr_codes
+       SET vehicle_id = $1,
+           activator_id = $2,
+           activated_by_id = $3,
+           activated_date = NOW(),
+           status = 'Activated',
+           updated_date = NOW()
+       WHERE id = $4`,
+      [vehicleId, activatorId, req.user.id || req.user.userId, qrCodeId]
+    );
+
+    // Log activation
+    await logAudit(
+      qrCodeId,
+      "ACTIVATED",
+      {
+        vehicleId,
+        activatorId,
+        activatedById: req.user.id || req.user.userId,
+      },
+      req.user.id || req.user.userId,
+      req
+    );
+
+    res.json({
+      message: "QR code activated and tagged to vehicle successfully",
+      qrCodeId,
+      vehicleId,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
+// 6. Check if QR Code can be assigned to Vehicle
+router.get("/check/:qrCodeValue/vehicle/:vehicleId", async (req, res) => {
+  const { qrCodeValue, vehicleId } = req.params;
+
+  try {
+    // Get QR code
+    const qrResult = await pool.query(
+      `SELECT id, status, vehicle_id FROM qr_codes WHERE qr_code_value = $1`,
+      [qrCodeValue]
+    );
+
+    if (qrResult.rows.length === 0) {
+      return res.status(404).json({
+        isValid: false,
+        message: "QR code not found",
+      });
+    }
+
+    const qrCode = qrResult.rows[0];
+
+    // Check if already activated
+    if (qrCode.status === "Activated") {
+      return res.status(400).json({
+        isValid: false,
+        message: "QR code is already activated and assigned to another vehicle",
+        currentVehicleId: qrCode.vehicle_id,
+      });
+    }
+
+    // Check if vehicle exists
+    const vehicleResult = await pool.query(
+      `SELECT id FROM vehicles WHERE id = $1 AND COALESCE(is_deleted, false) = false`,
+      [vehicleId]
+    );
+
+    if (vehicleResult.rows.length === 0) {
+      return res.status(404).json({
+        isValid: false,
+        message: "Vehicle not found",
+      });
+    }
+
+    // Check if vehicle already has an activated QR code
+    const existingQRResult = await pool.query(
+      `SELECT id FROM qr_codes WHERE vehicle_id = $1 AND status = 'Activated'`,
+      [vehicleId]
+    );
+
+    if (existingQRResult.rows.length > 0) {
+      return res.status(400).json({
+        isValid: false,
+        message: "Vehicle already has an activated QR code",
+      });
+    }
+
+    res.json({
+      isValid: true,
+      message: "QR code can be assigned to this vehicle",
+      qrCodeId: qrCode.id,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
+// 7. Get QR Code Inventory Summary (Dealer-wise)
+router.get("/summary/dealer-inventory", verifyToken, verifyAdmin, async (req, res) => {
+  try {
+    const result = await pool.query(
+      `SELECT 
+        dealer_id,
+        COUNT(*) AS total_qr_codes,
+        COUNT(CASE WHEN status = 'Available' THEN 1 END) AS available,
+        COUNT(CASE WHEN status = 'Assigned' THEN 1 END) AS assigned,
+        COUNT(CASE WHEN status = 'Sold' THEN 1 END) AS sold,
+        COUNT(CASE WHEN status = 'Activated' THEN 1 END) AS activated
+       FROM qr_codes
+       GROUP BY dealer_id
+       ORDER BY total_qr_codes DESC`
+    );
+
+    res.json({
+      summary: result.rows,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
+// 8. Get Audit Logs for a QR Code
+router.get("/:qrCodeId/audit-logs", verifyToken, verifyAdmin, async (req, res) => {
+  const { qrCodeId } = req.params;
+
+  try {
+    const result = await pool.query(
+      `SELECT 
+        audit_logs.id,
+        audit_logs.action,
+        audit_logs.details,
+        audit_logs.timestamp,
+        users.first_name,
+        users.last_name
+       FROM qr_code_audit_logs audit_logs
+       LEFT JOIN users ON audit_logs.performed_by_id = users.id
+       WHERE audit_logs.qr_code_id = $1
+       ORDER BY audit_logs.timestamp DESC`,
+      [qrCodeId]
+    );
+
+    res.json({
+      auditLogs: result.rows,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
+// 9. Get User's QR Codes (for dashboard display)
+router.get("/user/my-qr-codes", verifyToken, async (req, res) => {
+  try {
+    const userId = req.user.userId || req.user.id;
+
+    const result = await pool.query(
+      `SELECT 
+        qr_codes.id,
+        qr_codes.qr_code_value,
+        qr_codes.status,
+        qr_codes.activator_id,
+        qr_codes.activated_date,
+        qr_codes.assigned_date,
+        vehicles.id AS vehicle_id,
+        vehicles.vehicle_number,
+        vehicles.vehicle_display_name,
+        qr_codes.created_date
+       FROM qr_codes
+       LEFT JOIN vehicles ON qr_codes.vehicle_id = vehicles.id
+       WHERE qr_codes.activated_by_id = $1 OR qr_codes.created_by_id = $1
+       ORDER BY qr_codes.created_date DESC`,
+      [userId]
+    );
+
+    res.json({
+      qrCodes: result.rows,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
+// 10. Get Single QR Code with Image Generation
+router.get("/user/qr-details/:qrCodeId", verifyToken, async (req, res) => {
+  const { qrCodeId } = req.params;
+
+  try {
+    const userId = req.user.userId || req.user.id;
+
+    const result = await pool.query(
+      `SELECT 
+        qr_codes.id,
+        qr_codes.qr_code_value,
+        qr_codes.status,
+        qr_codes.activator_id,
+        qr_codes.activated_date,
+        qr_codes.assigned_date,
+        qr_codes.dealer_id,
+        vehicles.id AS vehicle_id,
+        vehicles.vehicle_number,
+        vehicles.vehicle_display_name,
+        qr_codes.created_date
+       FROM qr_codes
+       LEFT JOIN vehicles ON qr_codes.vehicle_id = vehicles.id
+       WHERE qr_codes.id = $1
+         AND (qr_codes.activated_by_id = $2 OR qr_codes.created_by_id = $2)`,
+      [qrCodeId, userId]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ message: "QR code not found" });
+    }
+
+    const qrCode = result.rows[0];
+
+    // Generate QR code image as data URL
+    const qrImage = await QRCode.toDataURL(qrCode.qr_code_value);
+
+    res.json({
+      ...qrCode,
+      qrImage,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
+module.exports = router;

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import carLogo from "../trackpro-car.svg";
+import UserQRCodes from "../components/UserQRCodes";
 import "./Register.css";
 
 function Dashboard() {
@@ -588,6 +589,7 @@ function Dashboard() {
     { id: "myvehicles", label: "My Vehicles" },
     { id: "add", label: "Add Vehicle" },
     { id: "analytics", label: "Scan Analytics" },
+    { id: "qrcodes", label: "QR Codes" },
     { id: "scan", label: "Scan Vehicle" },
     { id: "help", label: "Help" },
   ];

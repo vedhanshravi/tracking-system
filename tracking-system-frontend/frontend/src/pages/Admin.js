@@ -243,9 +243,35 @@ function Admin() {
 
         {error && <p className="alert-banner">{error}</p>}
 
+        <div style={{ display: "grid", gap: 16, marginBottom: 20, padding: 20, borderRadius: 18, background: "rgba(56, 224, 178, 0.05)", border: "1px solid rgba(56, 224, 178, 0.12)" }}>
+          <div>
+            <h3 style={{ margin: 0, marginBottom: 10 }}>Quick access: QR code management</h3>
+            <p style={{ margin: 0, color: "#94a3b8" }}>
+              Generate, assign and track QR codes from the admin panel. This is the shortcut for tagging vehicles with QR codes and reviewing dealer inventory.
+            </p>
+          </div>
+          <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+            <button
+              type="button"
+              className="primary-btn"
+              onClick={() => navigate("/admin/qr-codes/assignment")}
+            >
+              Open QR Code Assignment
+            </button>
+            <button
+              type="button"
+              className="secondary-btn"
+              onClick={() => navigate("/admin/qr-codes/list")}
+            >
+              Open QR Code Inventory
+            </button>
+          </div>
+        </div>
+
         <div className="tab-list" style={{ marginBottom: "16px" }}>
           {[
             { id: "documents", label: "Document Verification" },
+            { id: "qr", label: "QR Codes" },
             { id: "help", label: "Help Requests" },
           ].map((tab) => (
             <button
@@ -349,6 +375,39 @@ function Admin() {
               ))
           )}
         </>
+      ) : activeAdminTab === "qr" ? (
+        <div style={{ display: "grid", gap: "20px" }}>
+          <div style={{ border: "1px solid rgba(255,255,255,0.08)", padding: 24, borderRadius: 16, background: "#0f172a" }}>
+            <h3 style={{ margin: 0, marginBottom: 12 }}>Tag QR Codes</h3>
+            <p style={{ margin: 0, color: "#94a3b8" }}>
+              Use the QR Code assignment dashboard to generate, assign, and tag QR codes to vehicles.
+            </p>
+            <div style={{ display: "flex", gap: 12, flexWrap: "wrap", marginTop: 16 }}>
+              <button
+                type="button"
+                className="primary-btn"
+                onClick={() => navigate("/admin/qr-codes/assignment")}
+              >
+                Open QR Code Assignment
+              </button>
+              <button
+                type="button"
+                className="secondary-btn"
+                onClick={() => navigate("/admin/qr-codes/list")}
+              >
+                Open QR Code Inventory
+              </button>
+            </div>
+          </div>
+          <div style={{ border: "1px solid rgba(255,255,255,0.08)", padding: 24, borderRadius: 16, background: "#0f172a" }}>
+            <h4 style={{ margin: 0, marginBottom: 8 }}>How it works</h4>
+            <ul style={{ margin: 0, paddingLeft: 20, color: "#94a3b8" }}>
+              <li>Create or assign QR codes to dealers and vehicles.</li>
+              <li>Track inventory and activation status in the QR Code Inventory screen.</li>
+              <li>Once a QR is assigned to a vehicle, use the vehicle scan flow to tag it.</li>
+            </ul>
+          </div>
+        </div>
       ) : (
         <>
           <div style={{ marginBottom: "16px", display: "flex", gap: "8px", flexWrap: "wrap" }}>
