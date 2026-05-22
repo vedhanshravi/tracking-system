@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import './QRCodeManagement.css';
 
 function QRCodeList() {
@@ -20,12 +20,7 @@ function QRCodeList() {
   const [summary, setSummary] = useState([]);
   const [activeView, setActiveView] = useState("list"); // list or summary
 
-  useEffect(() => {
-    fetchQRCodes();
-    fetchSummary();
-  }, [filters, pagination.page]);
-
-  const fetchQRCodes = async () => {
+  const fetchQRCodes = useCallback(async () => {
     setLoading(true);
     try {
       const params = new URLSearchParams({
@@ -58,9 +53,9 @@ function QRCodeList() {
     } finally {
       setLoading(false);
     }
-  };
+  }, [filters, pagination.page, pagination.pageSize]);
 
-  const fetchSummary = async () => {
+  const fetchSummary = useCallback(async () => {
     try {
       const response = await fetch(
         `${process.env.REACT_APP_API_URL}/qr-codes/summary/dealer-inventory`,
@@ -78,7 +73,12 @@ function QRCodeList() {
     } catch (err) {
       console.error(err);
     }
-  };
+  }, []);
+
+  useEffect(() => {
+    fetchQRCodes();
+    fetchSummary();
+  }, [fetchQRCodes, fetchSummary]);
 
   const handleFilterChange = (key, value) => {
     setFilters({
