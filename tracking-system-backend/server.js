@@ -30,6 +30,9 @@ app.use("/vehicles", vehicleRoutes);
 const helpRoutes = require("./routes/helpRoutes");
 app.use("/help", helpRoutes);
 
+const qrCodeRoutes = require("./routes/qrCodeRoutes");
+app.use("/qr-codes", qrCodeRoutes);
+
 const PORT = process.env.PORT || 5000;
  
 app.listen(PORT, () => {

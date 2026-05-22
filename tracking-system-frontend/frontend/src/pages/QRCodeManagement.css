@@ -1,0 +1,248 @@
+/* ==================== QR Code Management Styles ==================== */
+
+.qr-management-container {
+  width: 100%;
+}
+
+.qr-section {
+  margin-bottom: 24px;
+}
+
+.qr-section-title {
+  font-size: 1.1rem;
+  font-weight: 600;
+  margin-bottom: 16px;
+  color: #f6fff9;
+  font-family: 'Bricolage Grotesque', 'Geist', sans-serif;
+}
+
+.qr-input-group {
+  display: flex;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.qr-input-group .input-field {
+  flex: 1;
+}
+
+.qr-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 400px;
+  overflow-y: auto;
+  padding: 12px;
+  background: rgba(255, 255, 255, 0.02);
+  border-radius: 10px;
+}
+
+.qr-item {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.04);
+  border-radius: 8px;
+  border: 1px solid rgba(94, 255, 209, 0.1);
+  font-size: 0.9rem;
+}
+
+.qr-item .qr-value {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 0.85rem;
+}
+
+.qr-item-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.qr-item-remove {
+  background: rgba(255, 107, 122, 0.2);
+  border: none;
+  color: #ff6b7a;
+  padding: 4px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.8rem;
+  transition: all 0.2s ease;
+}
+
+.qr-item-remove:hover {
+  background: rgba(255, 107, 122, 0.3);
+}
+
+.qr-counter {
+  font-size: 0.85rem;
+  color: #89b89a;
+  margin-top: 8px;
+  font-weight: 500;
+}
+
+.qr-summary-card {
+  background: rgba(56, 224, 178, 0.08);
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(56, 224, 178, 0.2);
+  margin-bottom: 16px;
+}
+
+.qr-summary-card p {
+  margin: 0 0 12px;
+  color: #a8f0dd;
+}
+
+.qr-status-badge {
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.qr-status-available {
+  background: rgba(137, 184, 154, 0.15);
+  color: #89b89a;
+}
+
+.qr-status-assigned {
+  background: rgba(94, 255, 209, 0.15);
+  color: #5effd1;
+}
+
+.qr-status-sold {
+  background: rgba(255, 198, 107, 0.15);
+  color: #ffc56b;
+}
+
+.qr-status-activated {
+  background: rgba(56, 224, 178, 0.15);
+  color: #34d399;
+}
+
+.qr-filter-panel {
+  background: rgba(56, 224, 178, 0.05);
+  padding: 16px;
+  border-radius: 12px;
+  border: 1px solid rgba(56, 224, 178, 0.1);
+  margin-bottom: 20px;
+}
+
+.qr-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.qr-inventory-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 16px;
+  margin-top: 20px;
+}
+
+.qr-inventory-card {
+  background: linear-gradient(135deg, rgba(56, 224, 178, 0.08), rgba(94, 255, 209, 0.04));
+  padding: 18px;
+  border-radius: 14px;
+  border: 1px solid rgba(56, 224, 178, 0.15);
+}
+
+.qr-inventory-card h4 {
+  margin: 0 0 12px;
+  color: #f6fff9;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.qr-inventory-stats {
+  display: grid;
+  gap: 8px;
+}
+
+.qr-inventory-stat {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.9rem;
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.qr-inventory-stat:last-child {
+  border-bottom: none;
+}
+
+.qr-inventory-stat-label {
+  color: #89b89a;
+}
+
+.qr-inventory-stat-value {
+  color: #f6fff9;
+  font-weight: 600;
+  font-family: 'JetBrains Mono', monospace;
+}
+
+/* Alert styles */
+.alert-banner.error {
+  background: rgba(255, 107, 122, 0.08);
+  border-color: rgba(255, 107, 122, 0.25);
+  color: #ffd6da;
+}
+
+.alert-banner.success {
+  background: rgba(56, 224, 178, 0.08);
+  border-color: rgba(56, 224, 178, 0.25);
+  color: #a8f0dd;
+}
+
+/* Pagination styles */
+.qr-pagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.qr-pagination-info {
+  font-size: 0.9rem;
+  color: #89b89a;
+}
+
+.qr-pagination-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.qr-page-btn {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  color: var(--secondary-text);
+  padding: 8px 14px;
+  border-radius: 8px;
+  cursor: pointer;
+  font-size: 0.85rem;
+  transition: all 0.2s ease;
+}
+
+.qr-page-btn:hover:not(:disabled) {
+  background: rgba(94, 255, 209, 0.08);
+  border-color: rgba(94, 255, 209, 0.2);
+  color: var(--text);
+}
+
+.qr-page-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.qr-page-btn.active {
+  background: linear-gradient(135deg, rgba(94, 255, 209, 0.2), rgba(56, 224, 178, 0.1));
+  border-color: rgba(94, 255, 209, 0.3);
+  color: var(--accent);
+}

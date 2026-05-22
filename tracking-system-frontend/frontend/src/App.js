@@ -9,6 +9,8 @@ import Scanner from "./pages/Scanner";
 import Call from "./pages/Call";
 import AdminLogin from "./pages/AdminLogin";
 import Admin from "./pages/Admin";
+import QRCodeAssignment from "./pages/QRCodeAssignment";
+import QRCodeList from "./pages/QRCodeList";
 
 function App() {
   return (
@@ -23,6 +25,8 @@ function App() {
         <Route path="/call/:vehicleNumber" element={<Call />} />
         <Route path="/admin-login" element={<AdminLogin />} />
         <Route path="/admin" element={<Admin />} />
+        <Route path="/admin/qr-codes/assignment" element={<QRCodeAssignment />} />
+        <Route path="/admin/qr-codes/list" element={<QRCodeList />} />
       </Routes>
     </Router>
   );
