@@ -1261,16 +1261,14 @@ function Register() {
                 </button>
                 {showQrInfo && (
                   <div className="register-info-popover">
-                    Choose either a QR table ID or scan/paste the QR code value. If you skip this, a default QR will still be generated for your vehicle.
+                    Optional: enter a QR code ID or scan a QR code to link it to the vehicle.
                   </div>
                 )}
               </div>
-              <p className="register-help-text">Link a QR code to your vehicle for easier tracking and scanning.</p>
 
               {!qrTaggedData ? (
                 <>
                   <div className="register-form-group" style={{ marginBottom: 12 }}>
-                    <label className="register-form-label">How do you want to tag?</label>
                     <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
                       <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
                         <input
@@ -1283,7 +1281,7 @@ function Register() {
                             setQrValidationMessage("");
                           }}
                         />
-                        By QR Table ID
+                        Enter QR Code ID
                       </label>
                       <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
                         <input
@@ -1296,20 +1294,18 @@ function Register() {
                             setQrValidationMessage("");
                           }}
                         />
-                        By QR Code Value / Scan
+                        Scan QR Code
                       </label>
                     </div>
                   </div>
 
-                  {qrTaggingMethod && (
+                  {qrTaggingMethod === "id" && (
                     <div className="register-form-group">
-                      <label className="register-form-label">
-                        {qrTaggingMethod === "id" ? "Enter QR Code ID" : "Enter QR Code Value or Scan"}
-                      </label>
+                      <label className="register-form-label">Enter QR Code ID</label>
                       <div style={{ display: "flex", gap: 8 }}>
                         <input
                           className="register-input-field"
-                          placeholder={qrTaggingMethod === "id" ? "e.g., 123" : "Scan or paste QR code value"}
+                          placeholder="e.g., 123"
                           value={qrInputValue}
                           onChange={(e) => {
                             setQrInputValue(e.target.value);
@@ -1337,100 +1333,100 @@ function Register() {
                           Validate
                         </button>
                       </div>
-
-                      <div style={{ marginTop: 12, display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))" }}>
-                        <div className="register-form-group">
-                          <label className="register-form-label">Activator Name (Optional)</label>
-                          <input
-                            className="register-input-field"
-                            placeholder="Enter activator name"
-                            value={activatorName}
-                            onChange={(e) => setActivatorName(e.target.value)}
-                          />
-                        </div>
-                        <div className="register-form-group">
-                          <label className="register-form-label">Activator ID (Optional)</label>
-                          <input
-                            className="register-input-field"
-                            placeholder="Enter activator ID"
-                            value={activatorId}
-                            onChange={(e) => setActivatorId(e.target.value)}
-                          />
-                        </div>
-                      </div>
-                      <p className="register-help-text" style={{ marginTop: 8 }}>
-                        Optional: leave these blank to use the logged-in user as the activator.
-                      </p>
-
-                      {qrTaggingMethod === "value" && (
-                        <div style={{ marginTop: 12 }}>
-                          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-                            <button
-                              type="button"
-                              onClick={startScanner}
-                              disabled={isScannerActive}
-                              style={{
-                                padding: "8px 14px",
-                                borderRadius: 6,
-                                border: "1px solid rgba(56, 224, 178, 0.3)",
-                                background: isScannerActive ? "rgba(56, 224, 178, 0.08)" : "rgba(56, 224, 178, 0.12)",
-                                color: "#38e0b2",
-                                cursor: isScannerActive ? "not-allowed" : "pointer",
-                                fontSize: "0.875rem",
-                                fontWeight: 500,
-                              }}
-                            >
-                              {isScannerActive ? "Camera Running" : "Start Camera Scan"}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={stopScanner}
-                              disabled={!isScannerActive}
-                              style={{
-                                padding: "8px 14px",
-                                borderRadius: 6,
-                                border: "1px solid rgba(255, 107, 122, 0.35)",
-                                background: "transparent",
-                                color: "#ff6b7a",
-                                cursor: !isScannerActive ? "not-allowed" : "pointer",
-                                fontSize: "0.875rem",
-                                fontWeight: 500,
-                              }}
-                            >
-                              Stop Camera
-                            </button>
-                          </div>
-                          <div
-                            id="qr-scanner-region"
-                            style={{
-                              marginTop: 12,
-                              borderRadius: 12,
-                              overflow: "hidden",
-                              border: "1px solid rgba(255,255,255,0.08)",
-                              minHeight: isScannerActive ? 320 : 0,
-                            }}
-                          />
-                          <p style={{
-                            color: "#b9c4bf",
-                            fontSize: "0.85rem",
-                            marginTop: 8,
-                            lineHeight: 1.5,
-                          }}>
-                            Camera scanning is optional. You can also paste or type the QR code value manually.
-                          </p>
-                        </div>
-                      )}
-
-                      {qrValidationMessage && (
-                        <p style={{
-                          color: qrValidationMessageType === "success" ? "#34d399" : "#ff6b7a",
-                          fontSize: "0.875rem",
-                          marginTop: "4px",
-                        }}>
-                          {qrValidationMessage}
-                        </p>
-                      )}
                     </div>
+                  )}
+
+                  {qrTaggingMethod === "value" && (
+                    <div className="register-form-group">
+                      <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+                        <button
+                          type="button"
+                          onClick={startScanner}
+                          disabled={isScannerActive}
+                          style={{
+                            padding: "8px 14px",
+                            borderRadius: 6,
+                            border: "1px solid rgba(56, 224, 178, 0.3)",
+                            background: isScannerActive ? "rgba(56, 224, 178, 0.08)" : "rgba(56, 224, 178, 0.12)",
+                            color: "#38e0b2",
+                            cursor: isScannerActive ? "not-allowed" : "pointer",
+                            fontSize: "0.875rem",
+                            fontWeight: 500,
+                          }}
+                        >
+                          {isScannerActive ? "Camera Running" : "Start Camera Scan"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={stopScanner}
+                          disabled={!isScannerActive}
+                          style={{
+                            padding: "8px 14px",
+                            borderRadius: 6,
+                            border: "1px solid rgba(255, 107, 122, 0.35)",
+                            background: "transparent",
+                            color: "#ff6b7a",
+                            cursor: !isScannerActive ? "not-allowed" : "pointer",
+                            fontSize: "0.875rem",
+                            fontWeight: 500,
+                          }}
+                        >
+                          Stop Camera
+                        </button>
+                      </div>
+                      <div
+                        id="qr-scanner-region"
+                        style={{
+                          marginTop: 12,
+                          borderRadius: 12,
+                          overflow: "hidden",
+                          border: "1px solid rgba(255,255,255,0.08)",
+                          minHeight: isScannerActive ? 320 : 0,
+                        }}
+                      />
+                      <p style={{
+                        color: "#b9c4bf",
+                        fontSize: "0.85rem",
+                        marginTop: 8,
+                        lineHeight: 1.5,
+                      }}>
+                        Scan a QR code to auto-fill and validate the code.
+                      </p>
+                    </div>
+                  )}
+
+                  <div style={{ marginTop: 12, display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))" }}>
+                    <div className="register-form-group">
+                      <label className="register-form-label">Activator Name (Optional)</label>
+                      <input
+                        className="register-input-field"
+                        placeholder="Enter activator name"
+                        value={activatorName}
+                        onChange={(e) => setActivatorName(e.target.value)}
+                      />
+                    </div>
+                    <div className="register-form-group">
+                      <label className="register-form-label">Activator ID (Optional)</label>
+                      <input
+                        className="register-input-field"
+                        placeholder="Enter activator ID"
+                        value={activatorId}
+                        onChange={(e) => setActivatorId(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <p className="register-help-text" style={{ marginTop: 8 }}>
+                    Optional: leave these blank to use the logged-in user as the activator.
+                  </p>
+
+                  {qrValidationMessage && (
+                    <p style={{
+                      color: qrValidationMessageType === "success" ? "#34d399" : "#ff6b7a",
+                      fontSize: "0.875rem",
+                      marginTop: "4px",
+                    }}>
+                      {qrValidationMessage}
+                    </p>
                   )}
                 </>
               ) : (
