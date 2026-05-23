@@ -87,7 +87,9 @@ function Register() {
   const [qrValidationMessageType, setQrValidationMessageType] = useState(""); // "success", "error"
   const [qrTaggedData, setQrTaggedData] = useState(null); // { qrCodeId, qrValue }
   const [isScannerActive, setIsScannerActive] = useState(false);
+  const [showQrInfo, setShowQrInfo] = useState(false);
   const scannerRef = useRef(null);
+  const qrInfoRef = useRef(null);
   const navigate = useNavigate();
 
   const validateEmail = (email) => {
@@ -637,6 +639,21 @@ function Register() {
       stopScanner();
     }
   }, [qrTaggingMethod]);
+
+  useEffect(() => {
+    if (!showQrInfo) {
+      return;
+    }
+
+    const handleClickOutside = (event) => {
+      if (qrInfoRef.current && !qrInfoRef.current.contains(event.target)) {
+        setShowQrInfo(false);
+      }
+    };
+
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [showQrInfo]);
 
   useEffect(() => {
     const fetchSubscriptions = async () => {
@@ -1223,7 +1240,27 @@ function Register() {
 
             {/* QR Tagging Section */}
             <div style={{ marginTop: 24, paddingTop: 20, borderTop: "1px solid rgba(255,255,255,0.1)" }}>
-              <h4 className="register-section-title">Tag QR Code to Vehicle (Optional)</h4>
+              <div className="register-section-title-row" ref={qrInfoRef}>
+                <h4 className="register-section-title">Tag QR Code to Vehicle (Optional)</h4>
+                <button
+                  type="button"
+                  className="register-info-icon"
+                  aria-label="Show QR tagging help"
+                  aria-expanded={showQrInfo}
+                  onClick={() => setShowQrInfo((prev) => !prev)}
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <circle cx="12" cy="12" r="10" />
+                    <path d="M12 16v-4" />
+                    <path d="M12 8h.01" />
+                  </svg>
+                </button>
+                {showQrInfo && (
+                  <div className="register-info-popover">
+                    Choose either a QR table ID or scan/paste the QR code value. If you skip this, a default QR will still be generated for your vehicle.
+                  </div>
+                )}
+              </div>
               <p className="register-help-text">Link a QR code to your vehicle for easier tracking and scanning.</p>
 
               {!qrTaggedData ? (

@@ -3,6 +3,7 @@ const router = express.Router();
 const pool = require("../config/db");
 const jwt = require("jsonwebtoken");
 const multer = require("multer");
+const qrCodeHelpers = require("./qrCodeRoutes");
 
 async function ensureSoftDeleteColumns() {
   try {
@@ -554,6 +555,10 @@ router.post("/add", verifyToken, async (req, res, next) => {
 
     const vehicleId = vehicleInsertResult.rows[0]?.id;
 
+    if (!req.body.qrCodeId) {
+      await qrCodeHelpers.createGeneratedQRCodeForVehicle(vehicleId);
+    }
+
     res.json({
       message: "Vehicle added successfully; pending admin approval",
       vehicleId,
@@ -582,7 +587,7 @@ router.get("/my", verifyToken, async (req, res) => {
         const identifier = vehicle.vehicle_display_name || vehicle.vehicle_number;
 
         const taggedQrResult = await pool.query(
-          "SELECT qr_code_value FROM qr_codes WHERE vehicle_id = $1 AND status = 'Activated' ORDER BY activated_date DESC LIMIT 1",
+          "SELECT qr_code_value FROM qr_codes WHERE vehicle_id = $1 AND status IN ('Generated', 'Activated') ORDER BY COALESCE(activated_date, created_date) DESC LIMIT 1",
           [vehicle.id]
         );
 
