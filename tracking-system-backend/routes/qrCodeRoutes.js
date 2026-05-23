@@ -143,12 +143,76 @@ async function logAudit(qrCodeId, action, details, performedById, req) {
   }
 }
 
+const LEGACY_QR_BASE_URL = "https://tracking-system-liart.vercel.app";
+
+function buildVehicleScanUrl(identifier) {
+  return `${LEGACY_QR_BASE_URL}/scan/${encodeURIComponent(identifier)}`;
+}
+
 function generateQrCodeValue() {
   return `QR-${Date.now()}-${Math.random().toString(36).substring(2, 11).toUpperCase()}`;
 }
 
+function extractQrCodeIdFromValue(value) {
+  if (value === undefined || value === null) {
+    return null;
+  }
+
+  const trimmed = String(value).trim();
+
+  if (!trimmed) {
+    return null;
+  }
+
+  if (/^\d+$/.test(trimmed)) {
+    return parseInt(trimmed, 10);
+  }
+
+  try {
+    const parsedUrl = new URL(trimmed);
+    const lastSegment = decodedURIComponent(parsedUrl.pathname.split("/").filter(Boolean).pop() || "");
+    if (/^\d+$/.test(lastSegment)) {
+      return parseInt(lastSegment, 10);
+    }
+  } catch (err) {
+    // Ignore invalid URLs and fall back to legacy parsing below.
+  }
+
+  const scanPathMatch = trimmed.match(/\/scan\/([^/?#]+)/i);
+  if (scanPathMatch) {
+    const scanSegment = decodeURIComponent(scanPathMatch[1]);
+    if (/^\d+$/.test(scanSegment)) {
+      return parseInt(scanSegment, 10);
+    }
+  }
+
+  return null;
+}
+
+async function getQrCodeByValueOrId(value) {
+  const qrCodeId = extractQrCodeIdFromValue(value);
+
+  if (qrCodeId) {
+    const byIdResult = await pool.query(
+      `SELECT id, status, vehicle_id, qr_code_value FROM qr_codes WHERE id = $1`,
+      [qrCodeId]
+    );
+
+    if (byIdResult.rows.length > 0) {
+      return byIdResult.rows[0];
+    }
+  }
+
+  const byValueResult = await pool.query(
+    `SELECT id, status, vehicle_id, qr_code_value FROM qr_codes WHERE qr_code_value = $1`,
+    [String(value).trim()]
+  );
+
+  return byValueResult.rows[0] || null;
+}
+
 async function createGeneratedQRCodeForVehicle(vehicleId) {
-  const qrCodeValue = generateQrCodeValue();
+  const tempQrValue = generateQrCodeValue();
 
   const result = await pool.query(
     `INSERT INTO qr_codes (
@@ -167,9 +231,9 @@ async function createGeneratedQRCodeForVehicle(vehicleId) {
       updated_date,
       replaced_by_qr_code_id
     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW(), $10, $11, NOW(), NULL)
-    RETURNING id, qr_code_value, status`,
+    RETURNING id`,
     [
-      qrCodeValue,
+      tempQrValue,
       null,
       "Admin",
       "Generated",
@@ -183,7 +247,18 @@ async function createGeneratedQRCodeForVehicle(vehicleId) {
     ]
   );
 
-  return result.rows[0];
+  const qrCodeId = result.rows[0].id;
+  const qrCodeValue = buildVehicleScanUrl(String(qrCodeId));
+
+  await pool.query(
+    `UPDATE qr_codes
+     SET qr_code_value = $1,
+         updated_date = NOW()
+     WHERE id = $2`,
+    [qrCodeValue, qrCodeId]
+  );
+
+  return { id: qrCodeId, qr_code_value: qrCodeValue, status: "Generated" };
 }
 
 async function replaceVehicleQRCode(vehicleId, qrCodeId, activatorId, activatedById) {
@@ -227,6 +302,8 @@ async function replaceVehicleQRCode(vehicleId, qrCodeId, activatorId, activatedB
     );
   }
 
+  const qrCodeValue = buildVehicleScanUrl(String(qrCodeId));
+
   await pool.query(
     `UPDATE qr_codes
      SET vehicle_id = $1,
@@ -235,9 +312,10 @@ async function replaceVehicleQRCode(vehicleId, qrCodeId, activatorId, activatedB
          activated_by_id = $3,
          activated_date = NOW(),
          updated_date = NOW(),
-         replaced_by_qr_code_id = NULL
+         replaced_by_qr_code_id = NULL,
+         qr_code_value = $5
      WHERE id = $4`,
-    [vehicleId, activatorId, activatedById, qrCodeId]
+    [vehicleId, activatorId, activatedById, qrCodeId, qrCodeValue]
   );
 
   return { currentActiveId: currentActive?.id, qrCodeId };
@@ -257,19 +335,29 @@ router.post("/generate", verifyToken, verifyAdmin, async (req, res) => {
     const generatedQRCodes = [];
 
     for (let i = 0; i < quantity; i++) {
-      const qrValue = `QR-${Date.now()}-${Math.random().toString(36).substr(2, 9).toUpperCase()}`;
+      const tempQrValue = generateQrCodeValue();
 
       const result = await pool.query(
         `INSERT INTO qr_codes (qr_code_value, dealer_id, status, created_by_id)
          VALUES ($1, $2, 'Available', $3)
-         RETURNING id, qr_code_value`,
-        [qrValue, dealerId || null, req.user.id || req.user.userId]
+         RETURNING id`,
+        [tempQrValue, dealerId || null, req.user.id || req.user.userId]
       );
 
       const qrCodeId = result.rows[0].id;
+      const qrValue = buildVehicleScanUrl(String(qrCodeId));
+
+      await pool.query(
+        `UPDATE qr_codes
+         SET qr_code_value = $1,
+             updated_date = NOW()
+         WHERE id = $2`,
+        [qrValue, qrCodeId]
+      );
+
       generatedQRCodes.push({
         id: qrCodeId,
-        qrValue: qrValue,
+        qrValue,
         dealerId: dealerId || null,
         status: "Available",
       });
@@ -484,31 +572,19 @@ router.get("/scan/:qrValue", async (req, res) => {
   const { qrValue } = req.params;
 
   try {
-    const result = await pool.query(
-      `SELECT 
-        qr_codes.id,
-        qr_codes.qr_code_value,
-        qr_codes.dealer_id,
-        qr_codes.vehicle_id,
-        qr_codes.activator_id,
-        qr_codes.status,
-        qr_codes.assigned_date,
-        qr_codes.activated_date,
-        vehicles.vehicle_number,
-        vehicles.vehicle_display_name
-       FROM qr_codes
-       LEFT JOIN vehicles ON qr_codes.vehicle_id = vehicles.id
-       WHERE qr_codes.qr_code_value = $1`,
-      [qrValue]
-    );
+    const qrCode = await getQrCodeByValueOrId(qrValue);
 
-    if (result.rows.length === 0) {
+    if (!qrCode) {
       return res.status(404).json({ message: "QR code not found" });
     }
 
-    const qrCode = result.rows[0];
+    if (qrCode.status === "Replaced") {
+      return res.status(409).json({
+        message: "QR code has been replaced and cannot be used",
+        qrCode,
+      });
+    }
 
-    // Check if already activated
     if (qrCode.status === "Activated") {
       return res.status(409).json({
         message: "QR code is already activated",
@@ -587,24 +663,26 @@ router.get("/check/:qrCodeValue", async (req, res) => {
   }
 
   try {
-    const isId = /^\d+$/.test(qrCodeValue);
-    const qrResult = isId
-      ? await pool.query(`SELECT id, status, vehicle_id, qr_code_value FROM qr_codes WHERE id = $1`, [parseInt(qrCodeValue, 10)])
-      : await pool.query(`SELECT id, status, vehicle_id, qr_code_value FROM qr_codes WHERE qr_code_value = $1`, [qrCodeValue]);
+    const qrCode = await getQrCodeByValueOrId(qrCodeValue);
 
-    if (qrResult.rows.length === 0) {
+    if (!qrCode) {
       return res.status(404).json({
         isValid: false,
         message: "QR code not found",
       });
     }
 
-    const qrCode = qrResult.rows[0];
-
     if (qrCode.status === "Sold") {
       return res.status(400).json({
         isValid: false,
         message: "QR code is sold and cannot be tagged",
+      });
+    }
+
+    if (qrCode.status === "Replaced") {
+      return res.status(400).json({
+        isValid: false,
+        message: "QR code has been replaced and cannot be tagged",
       });
     }
 
@@ -633,22 +711,22 @@ router.get("/check/:qrCodeValue/vehicle/:vehicleId", async (req, res) => {
   const { qrCodeValue, vehicleId } = req.params;
 
   try {
-    // Get QR code
-    const qrResult = await pool.query(
-      `SELECT id, status, vehicle_id FROM qr_codes WHERE qr_code_value = $1`,
-      [qrCodeValue]
-    );
+    const qrCode = await getQrCodeByValueOrId(qrCodeValue);
 
-    if (qrResult.rows.length === 0) {
+    if (!qrCode) {
       return res.status(404).json({
         isValid: false,
         message: "QR code not found",
       });
     }
 
-    const qrCode = qrResult.rows[0];
+    if (qrCode.status === "Replaced") {
+      return res.status(400).json({
+        isValid: false,
+        message: "QR code has been replaced and cannot be assigned",
+      });
+    }
 
-    // Check if already activated
     if (qrCode.status === "Activated") {
       return res.status(400).json({
         isValid: false,
@@ -831,3 +909,7 @@ router.get("/user/qr-details/:qrCodeId", verifyToken, async (req, res) => {
 module.exports = router;
 module.exports.createGeneratedQRCodeForVehicle = createGeneratedQRCodeForVehicle;
 module.exports.replaceVehicleQRCode = replaceVehicleQRCode;
+module.exports.buildVehicleScanUrl = buildVehicleScanUrl;
+module.exports.generateQrCodeValue = generateQrCodeValue;
+module.exports.extractQrCodeIdFromValue = extractQrCodeIdFromValue;
+module.exports.getQrCodeByValueOrId = getQrCodeByValueOrId;
