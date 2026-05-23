@@ -202,18 +202,30 @@ router.post("/assign-to-dealer", verifyToken, verifyAdmin, async (req, res) => {
     const assignmentResults = [];
     const failedCodes = [];
 
-    for (const qrValue of qrCodes) {
+    for (const qrInput of qrCodes) {
       try {
-        // Check if QR code exists and is available
-        const checkResult = await pool.query(
-          `SELECT id, status FROM qr_codes WHERE qr_code_value = $1`,
-          [qrValue]
-        );
+        // Determine if input is ID (number) or value (string)
+        const isId = !isNaN(qrInput);
+        let checkResult;
+
+        if (isId) {
+          // Query by ID
+          checkResult = await pool.query(
+            `SELECT id, status, qr_code_value FROM qr_codes WHERE id = $1`,
+            [parseInt(qrInput)]
+          );
+        } else {
+          // Query by value
+          checkResult = await pool.query(
+            `SELECT id, status, qr_code_value FROM qr_codes WHERE qr_code_value = $1`,
+            [qrInput]
+          );
+        }
 
         if (checkResult.rows.length === 0) {
           failedCodes.push({
-            qrValue,
-            reason: "QR code not found",
+            qrInput,
+            reason: `QR code (${isId ? "ID" : "value"}) not found`,
           });
           continue;
         }
@@ -222,7 +234,7 @@ router.post("/assign-to-dealer", verifyToken, verifyAdmin, async (req, res) => {
 
         if (qrCode.status !== "Available") {
           failedCodes.push({
-            qrValue,
+            qrInput,
             reason: `QR code status is ${qrCode.status}, cannot reassign`,
           });
           continue;
@@ -240,21 +252,21 @@ router.post("/assign-to-dealer", verifyToken, verifyAdmin, async (req, res) => {
         await logAudit(
           qrCode.id,
           "ASSIGNED_TO_DEALER",
-          { dealerId, qrValue },
+          { dealerId, qrCodeValue: qrCode.qr_code_value, inputType: isId ? "ID" : "VALUE" },
           req.user.id || req.user.userId,
           req
         );
 
         assignmentResults.push({
-          qrValue,
+          qrCodeValue: qrCode.qr_code_value,
           id: qrCode.id,
           status: "Assigned",
           dealerId,
         });
       } catch (err) {
-        console.error(`Error processing QR ${qrValue}:`, err);
+        console.error(`Error processing QR ${qrInput}:`, err);
         failedCodes.push({
-          qrValue,
+          qrInput,
           reason: "Error during assignment",
         });
       }
@@ -406,12 +418,13 @@ router.get("/scan/:qrValue", async (req, res) => {
 
 // 5. Activate QR Code and Tag to Vehicle
 router.post("/activate", verifyToken, async (req, res) => {
-  const { qrCodeId, vehicleId, activatorId } = req.body;
+  const { qrCodeId, vehicleId } = req.body;
+  const activatorId = req.body.activatorId || req.user.userId || req.user.id;
 
   try {
-    if (!qrCodeId || !vehicleId || !activatorId) {
+    if (!qrCodeId || !vehicleId) {
       return res.status(400).json({
-        message: "QR Code ID, Vehicle ID, and Activator ID are required",
+        message: "QR Code ID and Vehicle ID are required",
       });
     }
 
@@ -490,7 +503,60 @@ router.post("/activate", verifyToken, async (req, res) => {
   }
 });
 
-// 6. Check if QR Code can be assigned to Vehicle
+// 6. Validate QR Code without requiring a vehicle ID
+router.get("/check/:qrCodeValue", async (req, res) => {
+  const qrCodeValue = decodeURIComponent(req.params.qrCodeValue || "").trim();
+
+  if (!qrCodeValue) {
+    return res.status(400).json({
+      isValid: false,
+      message: "Please enter a QR code ID or value",
+    });
+  }
+
+  try {
+    const isId = /^\d+$/.test(qrCodeValue);
+    const qrResult = isId
+      ? await pool.query(`SELECT id, status, vehicle_id, qr_code_value FROM qr_codes WHERE id = $1`, [parseInt(qrCodeValue, 10)])
+      : await pool.query(`SELECT id, status, vehicle_id, qr_code_value FROM qr_codes WHERE qr_code_value = $1`, [qrCodeValue]);
+
+    if (qrResult.rows.length === 0) {
+      return res.status(404).json({
+        isValid: false,
+        message: "QR code not found",
+      });
+    }
+
+    const qrCode = qrResult.rows[0];
+
+    if (qrCode.status === "Sold") {
+      return res.status(400).json({
+        isValid: false,
+        message: "QR code is sold and cannot be tagged",
+      });
+    }
+
+    if (qrCode.status === "Activated" || qrCode.vehicle_id) {
+      return res.status(400).json({
+        isValid: false,
+        message: "QR code is already activated and assigned to another vehicle",
+        currentVehicleId: qrCode.vehicle_id,
+      });
+    }
+
+    res.json({
+      isValid: true,
+      message: "QR code validated successfully",
+      qrCodeId: qrCode.id,
+      qrCodeValue: qrCode.qr_code_value,
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
+// 7. Check if QR Code can be assigned to Vehicle
 router.get("/check/:qrCodeValue/vehicle/:vehicleId", async (req, res) => {
   const { qrCodeValue, vehicleId } = req.params;
 

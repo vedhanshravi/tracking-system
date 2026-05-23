@@ -515,7 +515,7 @@ router.post("/add", verifyToken, async (req, res, next) => {
     const rcFileBuffer = rcFile ? fs.readFileSync(rcFile.path) : null;
     const adharFileBuffer = adharFile ? fs.readFileSync(adharFile.path) : null;
 
-    await pool.query(
+    const vehicleInsertResult = await pool.query(
       `INSERT INTO vehicles (
           user_id,
           vehicle_number,
@@ -532,7 +532,8 @@ router.post("/add", verifyToken, async (req, res, next) => {
           is_verified,
           is_deleted
         )
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
+       RETURNING id`,
       [
         req.user.userId || req.user.id,
         vehicleNumber ? vehicleNumber.toUpperCase() : null,
@@ -551,7 +552,12 @@ router.post("/add", verifyToken, async (req, res, next) => {
       ]
     );
 
-    res.json({ message: "Vehicle added successfully; pending admin approval" });
+    const vehicleId = vehicleInsertResult.rows[0]?.id;
+
+    res.json({
+      message: "Vehicle added successfully; pending admin approval",
+      vehicleId,
+    });
 
   } catch (err) {
     console.error(err);
