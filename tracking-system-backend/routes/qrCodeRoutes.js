@@ -18,6 +18,7 @@ async function ensureQRCodesTable() {
         id SERIAL PRIMARY KEY,
         qr_code_value VARCHAR(500) UNIQUE NOT NULL,
         dealer_id INTEGER,
+        dealer_name VARCHAR(255),
         status VARCHAR(50) NOT NULL DEFAULT 'Available',
         activator_id VARCHAR(255),
         activated_by_id INTEGER,
@@ -26,10 +27,16 @@ async function ensureQRCodesTable() {
         assigned_date TIMESTAMP,
         created_date TIMESTAMP DEFAULT NOW(),
         created_by_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        created_by_name VARCHAR(255),
         updated_date TIMESTAMP DEFAULT NOW(),
-        CONSTRAINT valid_status CHECK (status IN ('Available', 'Assigned', 'Sold', 'Activated'))
+        replaced_by_qr_code_id INTEGER REFERENCES qr_codes(id) ON DELETE SET NULL,
+        CONSTRAINT valid_status CHECK (status IN ('Available', 'Assigned', 'Sold', 'Generated', 'Activated', 'Replaced'))
       )
     `);
+
+    await pool.query(`ALTER TABLE qr_codes ADD COLUMN IF NOT EXISTS dealer_name VARCHAR(255)`);
+    await pool.query(`ALTER TABLE qr_codes ADD COLUMN IF NOT EXISTS created_by_name VARCHAR(255)`);
+    await pool.query(`ALTER TABLE qr_codes ADD COLUMN IF NOT EXISTS replaced_by_qr_code_id INTEGER REFERENCES qr_codes(id) ON DELETE SET NULL`);
 
     await pool.query(`
       CREATE INDEX IF NOT EXISTS idx_qr_dealer_id ON qr_codes(dealer_id)
@@ -134,6 +141,106 @@ async function logAudit(qrCodeId, action, details, performedById, req) {
   } catch (err) {
     console.error("Failed to log audit:", err);
   }
+}
+
+function generateQrCodeValue() {
+  return `QR-${Date.now()}-${Math.random().toString(36).substring(2, 11).toUpperCase()}`;
+}
+
+async function createGeneratedQRCodeForVehicle(vehicleId) {
+  const qrCodeValue = generateQrCodeValue();
+
+  const result = await pool.query(
+    `INSERT INTO qr_codes (
+      qr_code_value,
+      dealer_id,
+      dealer_name,
+      status,
+      activator_id,
+      activated_by_id,
+      activated_date,
+      vehicle_id,
+      assigned_date,
+      created_date,
+      created_by_id,
+      created_by_name,
+      updated_date,
+      replaced_by_qr_code_id
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW(), $10, $11, NOW(), NULL)
+    RETURNING id, qr_code_value, status`,
+    [
+      qrCodeValue,
+      null,
+      "Admin",
+      "Generated",
+      null,
+      null,
+      null,
+      vehicleId,
+      null,
+      null,
+      "Admin",
+    ]
+  );
+
+  return result.rows[0];
+}
+
+async function replaceVehicleQRCode(vehicleId, qrCodeId, activatorId, activatedById) {
+  const currentActiveResult = await pool.query(
+    `SELECT id
+     FROM qr_codes
+     WHERE vehicle_id = $1
+       AND status IN ('Generated', 'Activated')
+     ORDER BY COALESCE(activated_date, created_date) DESC
+     LIMIT 1`,
+    [vehicleId]
+  );
+
+  const currentActive = currentActiveResult.rows[0];
+  const targetQrResult = await pool.query(
+    `SELECT id, vehicle_id, status
+     FROM qr_codes
+     WHERE id = $1`,
+    [qrCodeId]
+  );
+
+  if (targetQrResult.rows.length === 0) {
+    throw new Error("QR code not found");
+  }
+
+  const targetQr = targetQrResult.rows[0];
+
+  if (targetQr.vehicle_id && targetQr.vehicle_id !== vehicleId) {
+    throw new Error("QR code is already assigned to another vehicle");
+  }
+
+  if (currentActive && currentActive.id !== qrCodeId) {
+    await pool.query(
+      `UPDATE qr_codes
+       SET status = 'Replaced',
+           vehicle_id = NULL,
+           replaced_by_qr_code_id = $1,
+           updated_date = NOW()
+       WHERE id = $2`,
+      [qrCodeId, currentActive.id]
+    );
+  }
+
+  await pool.query(
+    `UPDATE qr_codes
+     SET vehicle_id = $1,
+         status = 'Activated',
+         activator_id = $2,
+         activated_by_id = $3,
+         activated_date = NOW(),
+         updated_date = NOW(),
+         replaced_by_qr_code_id = NULL
+     WHERE id = $4`,
+    [vehicleId, activatorId, activatedById, qrCodeId]
+  );
+
+  return { currentActiveId: currentActive?.id, qrCodeId };
 }
 
 // ==================== QR Code APIs ====================
@@ -428,23 +535,6 @@ router.post("/activate", verifyToken, async (req, res) => {
       });
     }
 
-    // Check QR code exists and is not already activated
-    const qrResult = await pool.query(
-      `SELECT id, status, vehicle_id FROM qr_codes WHERE id = $1`,
-      [qrCodeId]
-    );
-
-    if (qrResult.rows.length === 0) {
-      return res.status(404).json({ message: "QR code not found" });
-    }
-
-    const qrCode = qrResult.rows[0];
-
-    if (qrCode.status === "Activated") {
-      return res.status(409).json({ message: "QR code is already activated" });
-    }
-
-    // Check if vehicle exists
     const vehicleResult = await pool.query(
       `SELECT id FROM vehicles WHERE id = $1 AND COALESCE(is_deleted, false) = false`,
       [vehicleId]
@@ -454,32 +544,8 @@ router.post("/activate", verifyToken, async (req, res) => {
       return res.status(404).json({ message: "Vehicle not found" });
     }
 
-    // Check if another QR code is already tagged to this vehicle
-    const existingQRResult = await pool.query(
-      `SELECT id FROM qr_codes WHERE vehicle_id = $1 AND status = 'Activated' AND id != $2`,
-      [vehicleId, qrCodeId]
-    );
+    await replaceVehicleQRCode(vehicleId, qrCodeId, activatorId, req.user.id || req.user.userId);
 
-    if (existingQRResult.rows.length > 0) {
-      return res.status(409).json({
-        message: "Vehicle already has an activated QR code",
-      });
-    }
-
-    // Update QR code with activation details
-    await pool.query(
-      `UPDATE qr_codes
-       SET vehicle_id = $1,
-           activator_id = $2,
-           activated_by_id = $3,
-           activated_date = NOW(),
-           status = 'Activated',
-           updated_date = NOW()
-       WHERE id = $4`,
-      [vehicleId, activatorId, req.user.id || req.user.userId, qrCodeId]
-    );
-
-    // Log activation
     await logAudit(
       qrCodeId,
       "ACTIVATED",
@@ -499,6 +565,12 @@ router.post("/activate", verifyToken, async (req, res) => {
     });
   } catch (err) {
     console.error(err);
+    if (err.message === "QR code not found") {
+      return res.status(404).json({ message: "QR code not found" });
+    }
+    if (err.message === "QR code is already assigned to another vehicle") {
+      return res.status(409).json({ message: "QR code is already assigned to another vehicle" });
+    }
     res.status(500).json({ message: "Server error" });
   }
 });
@@ -695,7 +767,8 @@ router.get("/user/my-qr-codes", verifyToken, async (req, res) => {
         qr_codes.created_date
        FROM qr_codes
        LEFT JOIN vehicles ON qr_codes.vehicle_id = vehicles.id
-       WHERE qr_codes.activated_by_id = $1 OR qr_codes.created_by_id = $1
+       WHERE (qr_codes.activated_by_id = $1 OR qr_codes.created_by_id = $1)
+          OR (vehicles.user_id = $1 AND COALESCE(vehicles.is_deleted, false) = false)
        ORDER BY qr_codes.created_date DESC`,
       [userId]
     );
@@ -756,3 +829,5 @@ router.get("/user/qr-details/:qrCodeId", verifyToken, async (req, res) => {
 });
 
 module.exports = router;
+module.exports.createGeneratedQRCodeForVehicle = createGeneratedQRCodeForVehicle;
+module.exports.replaceVehicleQRCode = replaceVehicleQRCode;

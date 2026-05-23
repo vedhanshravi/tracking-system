@@ -412,6 +412,74 @@
   line-height: 1.5;
 }
 
+.register-section-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 4px;
+  position: relative;
+}
+
+.register-section-title-row .register-section-title {
+  margin: 0;
+}
+
+.register-info-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  color: var(--accent);
+  background: rgba(94, 255, 209, 0.08);
+  border: 1px solid rgba(94, 255, 209, 0.22);
+  flex-shrink: 0;
+  transition: background 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+  padding: 0;
+  cursor: pointer;
+}
+
+.register-info-icon:hover {
+  background: rgba(94, 255, 209, 0.14);
+  border-color: rgba(94, 255, 209, 0.32);
+  transform: translateY(-1px);
+}
+
+.register-info-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.register-info-popover {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 0;
+  width: min(320px, calc(100vw - 64px));
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(10, 30, 22, 0.98);
+  border: 1px solid rgba(94, 255, 209, 0.24);
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.35);
+  color: #dff8eb;
+  font-size: 0.84rem;
+  line-height: 1.55;
+  z-index: 5;
+}
+
+.register-info-popover::before {
+  content: "";
+  position: absolute;
+  top: -7px;
+  left: 12px;
+  width: 12px;
+  height: 12px;
+  background: rgba(10, 30, 22, 0.98);
+  border-left: 1px solid rgba(94, 255, 209, 0.24);
+  border-top: 1px solid rgba(94, 255, 209, 0.24);
+  transform: rotate(45deg);
+}
+
 /* Sticky button row */
 .register-button-row {
   display: flex; flex-wrap: wrap; gap: 12px;
