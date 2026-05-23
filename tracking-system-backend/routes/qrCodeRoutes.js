@@ -153,6 +153,21 @@ function generateQrCodeValue() {
   return `QR-${Date.now()}-${Math.random().toString(36).substring(2, 11).toUpperCase()}`;
 }
 
+async function getDealerDisplayName(dealerId) {
+  if (!dealerId) {
+    return null;
+  }
+
+  const result = await pool.query(
+    `SELECT COALESCE(NULLIF(TRIM(name), ''), CONCAT_WS(' ', NULLIF(TRIM(first_name), ''), NULLIF(TRIM(last_name), ''))) AS dealer_name
+     FROM users
+     WHERE id = $1`,
+    [dealerId]
+  );
+
+  return result.rows[0]?.dealer_name || null;
+}
+
 function extractQrCodeIdFromValue(value) {
   if (value === undefined || value === null) {
     return null;
@@ -235,7 +250,7 @@ async function createGeneratedQRCodeForVehicle(vehicleId) {
     [
       tempQrValue,
       null,
-      "Admin",
+      null,
       "Generated",
       null,
       null,
@@ -243,7 +258,8 @@ async function createGeneratedQRCodeForVehicle(vehicleId) {
       vehicleId,
       null,
       null,
-      "Admin",
+      null,
+      null,
     ]
   );
 
@@ -333,15 +349,21 @@ router.post("/generate", verifyToken, verifyAdmin, async (req, res) => {
     }
 
     const generatedQRCodes = [];
+    const resolvedDealerId = dealerId ? parseInt(dealerId, 10) : null;
+    const dealerName = resolvedDealerId ? await getDealerDisplayName(resolvedDealerId) : null;
+
+    if (dealerId && !dealerName) {
+      return res.status(400).json({ message: "Dealer not found" });
+    }
 
     for (let i = 0; i < quantity; i++) {
       const tempQrValue = generateQrCodeValue();
 
       const result = await pool.query(
-        `INSERT INTO qr_codes (qr_code_value, dealer_id, status, created_by_id)
-         VALUES ($1, $2, 'Available', $3)
+        `INSERT INTO qr_codes (qr_code_value, dealer_id, dealer_name, status, created_by_id)
+         VALUES ($1, $2, $3, 'Available', $4)
          RETURNING id`,
-        [tempQrValue, dealerId || null, req.user.id || req.user.userId]
+        [tempQrValue, resolvedDealerId, dealerName, req.user.id || req.user.userId]
       );
 
       const qrCodeId = result.rows[0].id;
@@ -358,7 +380,8 @@ router.post("/generate", verifyToken, verifyAdmin, async (req, res) => {
       generatedQRCodes.push({
         id: qrCodeId,
         qrValue,
-        dealerId: dealerId || null,
+        dealerId: resolvedDealerId,
+        dealerName,
         status: "Available",
       });
 
@@ -396,6 +419,13 @@ router.post("/assign-to-dealer", verifyToken, verifyAdmin, async (req, res) => {
 
     const assignmentResults = [];
     const failedCodes = [];
+
+    const resolvedDealerId = parseInt(dealerId, 10);
+    const dealerName = await getDealerDisplayName(resolvedDealerId);
+
+    if (!dealerName) {
+      return res.status(400).json({ message: "Dealer not found" });
+    }
 
     for (const qrInput of qrCodes) {
       try {
@@ -438,9 +468,13 @@ router.post("/assign-to-dealer", verifyToken, verifyAdmin, async (req, res) => {
         // Update QR code with dealer assignment
         await pool.query(
           `UPDATE qr_codes
-           SET dealer_id = $1, status = 'Assigned', assigned_date = NOW(), updated_date = NOW()
-           WHERE id = $2`,
-          [dealerId, qrCode.id]
+           SET dealer_id = $1,
+               dealer_name = $2,
+               status = 'Assigned',
+               assigned_date = NOW(),
+               updated_date = NOW()
+           WHERE id = $3`,
+          [resolvedDealerId, dealerName, qrCode.id]
         );
 
         // Log assignment
@@ -602,7 +636,8 @@ router.get("/scan/:qrValue", async (req, res) => {
 // 5. Activate QR Code and Tag to Vehicle
 router.post("/activate", verifyToken, async (req, res) => {
   const { qrCodeId, vehicleId } = req.body;
-  const activatorId = req.body.activatorId || req.user.userId || req.user.id;
+  const activatorId = req.body.activatorId || req.user?.userId || req.user?.id || null;
+  const activatedById = req.user?.id || req.user?.userId || null;
 
   try {
     if (!qrCodeId || !vehicleId) {
@@ -620,7 +655,7 @@ router.post("/activate", verifyToken, async (req, res) => {
       return res.status(404).json({ message: "Vehicle not found" });
     }
 
-    await replaceVehicleQRCode(vehicleId, qrCodeId, activatorId, req.user.id || req.user.userId);
+    await replaceVehicleQRCode(vehicleId, qrCodeId, activatorId, activatedById);
 
     await logAudit(
       qrCodeId,
@@ -628,9 +663,9 @@ router.post("/activate", verifyToken, async (req, res) => {
       {
         vehicleId,
         activatorId,
-        activatedById: req.user.id || req.user.userId,
+        activatedById,
       },
-      req.user.id || req.user.userId,
+      activatedById,
       req
     );
 

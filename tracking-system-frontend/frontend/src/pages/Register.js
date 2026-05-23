@@ -86,6 +86,8 @@ function Register() {
   const [qrValidationMessage, setQrValidationMessage] = useState("");
   const [qrValidationMessageType, setQrValidationMessageType] = useState(""); // "success", "error"
   const [qrTaggedData, setQrTaggedData] = useState(null); // { qrCodeId, qrValue }
+  const [activatorName, setActivatorName] = useState("");
+  const [activatorId, setActivatorId] = useState("");
   const [isScannerActive, setIsScannerActive] = useState(false);
   const [showQrInfo, setShowQrInfo] = useState(false);
   const scannerRef = useRef(null);
@@ -408,6 +410,8 @@ function Register() {
       body: JSON.stringify({
         qrCodeId: qrTaggedData.qrCodeId,
         vehicleId,
+        activatorId: activatorId || undefined,
+        activatorName: activatorName || undefined,
       }),
     });
 
@@ -1333,6 +1337,30 @@ function Register() {
                           Validate
                         </button>
                       </div>
+
+                      <div style={{ marginTop: 12, display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))" }}>
+                        <div className="register-form-group">
+                          <label className="register-form-label">Activator Name (Optional)</label>
+                          <input
+                            className="register-input-field"
+                            placeholder="Enter activator name"
+                            value={activatorName}
+                            onChange={(e) => setActivatorName(e.target.value)}
+                          />
+                        </div>
+                        <div className="register-form-group">
+                          <label className="register-form-label">Activator ID (Optional)</label>
+                          <input
+                            className="register-input-field"
+                            placeholder="Enter activator ID"
+                            value={activatorId}
+                            onChange={(e) => setActivatorId(e.target.value)}
+                          />
+                        </div>
+                      </div>
+                      <p className="register-help-text" style={{ marginTop: 8 }}>
+                        Optional: leave these blank to use the logged-in user as the activator.
+                      </p>
 
                       {qrTaggingMethod === "value" && (
                         <div style={{ marginTop: 12 }}>
