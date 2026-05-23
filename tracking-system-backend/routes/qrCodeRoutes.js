@@ -153,19 +153,17 @@ function generateQrCodeValue() {
   return `QR-${Date.now()}-${Math.random().toString(36).substring(2, 11).toUpperCase()}`;
 }
 
-async function getDealerDisplayName(dealerId) {
-  if (!dealerId) {
+function coerceDealerValue(value) {
+  if (value === undefined || value === null) {
     return null;
   }
 
-  const result = await pool.query(
-    `SELECT COALESCE(NULLIF(TRIM(name), ''), CONCAT_WS(' ', NULLIF(TRIM(first_name), ''), NULLIF(TRIM(last_name), ''))) AS dealer_name
-     FROM users
-     WHERE id = $1`,
-    [dealerId]
-  );
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    return trimmed === "" ? null : trimmed;
+  }
 
-  return result.rows[0]?.dealer_name || null;
+  return value;
 }
 
 function extractQrCodeIdFromValue(value) {
@@ -341,7 +339,7 @@ async function replaceVehicleQRCode(vehicleId, qrCodeId, activatorId, activatedB
 
 // 1. Generate QR Codes (Bulk)
 router.post("/generate", verifyToken, verifyAdmin, async (req, res) => {
-  const { quantity, dealerId } = req.body;
+  const { quantity, dealerId, dealerName } = req.body;
 
   try {
     if (!quantity || quantity < 1 || quantity > 1000) {
@@ -349,12 +347,8 @@ router.post("/generate", verifyToken, verifyAdmin, async (req, res) => {
     }
 
     const generatedQRCodes = [];
-    const resolvedDealerId = dealerId ? parseInt(dealerId, 10) : null;
-    const dealerName = resolvedDealerId ? await getDealerDisplayName(resolvedDealerId) : null;
-
-    if (dealerId && !dealerName) {
-      return res.status(400).json({ message: "Dealer not found" });
-    }
+    const payloadDealerId = coerceDealerValue(dealerId);
+    const payloadDealerName = coerceDealerValue(dealerName);
 
     for (let i = 0; i < quantity; i++) {
       const tempQrValue = generateQrCodeValue();
@@ -363,7 +357,7 @@ router.post("/generate", verifyToken, verifyAdmin, async (req, res) => {
         `INSERT INTO qr_codes (qr_code_value, dealer_id, dealer_name, status, created_by_id)
          VALUES ($1, $2, $3, 'Available', $4)
          RETURNING id`,
-        [tempQrValue, resolvedDealerId, dealerName, req.user.id || req.user.userId]
+        [tempQrValue, payloadDealerId, payloadDealerName, req.user.id || req.user.userId]
       );
 
       const qrCodeId = result.rows[0].id;
@@ -380,13 +374,19 @@ router.post("/generate", verifyToken, verifyAdmin, async (req, res) => {
       generatedQRCodes.push({
         id: qrCodeId,
         qrValue,
-        dealerId: resolvedDealerId,
-        dealerName,
+        dealerId: payloadDealerId,
+        dealerName: payloadDealerName,
         status: "Available",
       });
 
       // Log generation
-      await logAudit(qrCodeId, "GENERATED", { dealerId }, req.user.id || req.user.userId, req);
+      await logAudit(
+        qrCodeId,
+        "GENERATED",
+        { dealerId: payloadDealerId, dealerName: payloadDealerName },
+        req.user.id || req.user.userId,
+        req
+      );
     }
 
     res.json({
@@ -402,7 +402,7 @@ router.post("/generate", verifyToken, verifyAdmin, async (req, res) => {
 
 // 2. Assign QR Codes to Dealer (Bulk Scan)
 router.post("/assign-to-dealer", verifyToken, verifyAdmin, async (req, res) => {
-  const { qrCodes, dealerId } = req.body;
+  const { qrCodes, dealerId, dealerName } = req.body;
 
   try {
     if (!Array.isArray(qrCodes) || qrCodes.length === 0) {
@@ -420,12 +420,8 @@ router.post("/assign-to-dealer", verifyToken, verifyAdmin, async (req, res) => {
     const assignmentResults = [];
     const failedCodes = [];
 
-    const resolvedDealerId = parseInt(dealerId, 10);
-    const dealerName = await getDealerDisplayName(resolvedDealerId);
-
-    if (!dealerName) {
-      return res.status(400).json({ message: "Dealer not found" });
-    }
+    const payloadDealerId = coerceDealerValue(dealerId);
+    const payloadDealerName = coerceDealerValue(dealerName);
 
     for (const qrInput of qrCodes) {
       try {
@@ -474,14 +470,19 @@ router.post("/assign-to-dealer", verifyToken, verifyAdmin, async (req, res) => {
                assigned_date = NOW(),
                updated_date = NOW()
            WHERE id = $3`,
-          [resolvedDealerId, dealerName, qrCode.id]
+          [payloadDealerId, payloadDealerName, qrCode.id]
         );
 
         // Log assignment
         await logAudit(
           qrCode.id,
           "ASSIGNED_TO_DEALER",
-          { dealerId, qrCodeValue: qrCode.qr_code_value, inputType: isId ? "ID" : "VALUE" },
+          {
+            dealerId,
+            dealerName: payloadDealerName,
+            qrCodeValue: qrCode.qr_code_value,
+            inputType: isId ? "ID" : "VALUE",
+          },
           req.user.id || req.user.userId,
           req
         );
@@ -491,6 +492,7 @@ router.post("/assign-to-dealer", verifyToken, verifyAdmin, async (req, res) => {
           id: qrCode.id,
           status: "Assigned",
           dealerId,
+          dealerName: payloadDealerName,
         });
       } catch (err) {
         console.error(`Error processing QR ${qrInput}:`, err);
