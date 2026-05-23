@@ -580,9 +580,19 @@ router.get("/my", verifyToken, async (req, res) => {
       result.rows.map(async (vehicle) => {
         let qrImage = null;
         const identifier = vehicle.vehicle_display_name || vehicle.vehicle_number;
-        if (vehicle.is_verified && identifier) {
-          const qrData = `https://tracking-system-liart.vercel.app/scan/${encodeURIComponent(identifier)}`;
-          qrImage = await QRCode.toDataURL(qrData);
+
+        const taggedQrResult = await pool.query(
+          "SELECT qr_code_value FROM qr_codes WHERE vehicle_id = $1 AND status = 'Activated' ORDER BY activated_date DESC LIMIT 1",
+          [vehicle.id]
+        );
+
+        const taggedQrValue = taggedQrResult.rows[0]?.qr_code_value;
+        const qrPayload = taggedQrValue || (vehicle.is_verified && identifier
+          ? `https://tracking-system-liart.vercel.app/scan/${encodeURIComponent(identifier)}`
+          : null);
+
+        if (qrPayload) {
+          qrImage = await QRCode.toDataURL(qrPayload);
         }
 
         return {
