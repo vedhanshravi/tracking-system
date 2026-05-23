@@ -96,6 +96,64 @@ const upload = multer({ storage, limits: { fileSize: MAX_FILE_SIZE } });
 const uploadFields = upload.fields([{ name: "rc", maxCount: 1 }, { name: "adhar", maxCount: 1 }]);
 const scanPhotoUpload = upload.single("scanPhoto");
 
+async function resolveVehicleForScan(scanKey) {
+  const qrCodeId = qrCodeHelpers.extractQrCodeIdFromValue(scanKey);
+
+  if (qrCodeId) {
+    const qrCode = await qrCodeHelpers.getQrCodeByValueOrId(scanKey);
+
+    if (!qrCode) {
+      return { error: { status: 404, message: "Invalid QR Code" } };
+    }
+
+    if (qrCode.status === "Sold") {
+      return { error: { status: 400, message: "QR code is sold" } };
+    }
+
+    if (qrCode.status === "Replaced") {
+      return { error: { status: 400, message: "QR code has been replaced" } };
+    }
+
+    if (!qrCode.vehicle_id) {
+      return { error: { status: 404, message: "Vehicle details not found" } };
+    }
+
+    const vehicleResult = await pool.query(
+      `
+      SELECT v.*, u.email, u.subscription_end
+      FROM vehicles v
+      JOIN users u ON v.user_id = u.id
+      WHERE v.id = $1
+        AND COALESCE(v.is_deleted, false) = false
+      `,
+      [qrCode.vehicle_id]
+    );
+
+    if (vehicleResult.rows.length === 0) {
+      return { error: { status: 404, message: "Vehicle details not found" } };
+    }
+
+    return { vehicle: vehicleResult.rows[0], qrCode };
+  }
+
+  const result = await pool.query(
+    `
+    SELECT v.*, u.email, u.subscription_end
+    FROM vehicles v
+    JOIN users u ON v.user_id = u.id
+    WHERE (UPPER(v.vehicle_number) = UPPER($1) OR UPPER(v.vehicle_display_name) = UPPER($1))
+      AND COALESCE(v.is_deleted, false) = false
+    `,
+    [scanKey]
+  );
+
+  if (result.rows.length === 0) {
+    return { error: { status: 404, message: "Vehicle not found" } };
+  }
+
+  return { vehicle: result.rows[0] };
+}
+
 // Global variable to store the current vehicle number for incoming calls
 global.currentVehicleCall = null;
 
@@ -103,22 +161,13 @@ router.post("/scan", async (req, res) => {
   const { vehicleNumber, scanLatitude, scanLongitude, scanAccuracy, callType } = req.body;
 
   try {
-    const result = await pool.query(
-      `
-      SELECT v.*, u.email, u.subscription_end
-      FROM vehicles v
-      JOIN users u ON v.user_id = u.id
-      WHERE (UPPER(v.vehicle_number) = UPPER($1) OR UPPER(v.vehicle_display_name) = UPPER($1))
-        AND COALESCE(v.is_deleted, false) = false
-      `,
-      [vehicleNumber]
-    );
+    const resolved = await resolveVehicleForScan(vehicleNumber);
 
-    if (result.rows.length === 0) {
-      return res.status(404).json({ message: "Vehicle not found" });
+    if (resolved.error) {
+      return res.status(resolved.error.status).json({ message: resolved.error.message });
     }
 
-    const vehicle = result.rows[0];
+    const vehicle = resolved.vehicle;
 
     const lat = scanLatitude != null ? parseFloat(scanLatitude) : null;
     const lon = scanLongitude != null ? parseFloat(scanLongitude) : null;
