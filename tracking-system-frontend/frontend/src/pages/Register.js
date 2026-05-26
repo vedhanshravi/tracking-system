@@ -905,6 +905,7 @@ function Register() {
               </div>
             </div>
 
+
             {/* Contact Information Section */}
             <div className="register-section">
               <h3 className="register-section-title">Contact Information</h3>
@@ -932,6 +933,24 @@ function Register() {
                     />
                   </div>
                   {phoneError && <p style={{ color: '#ef4444', fontSize: '0.875rem', marginTop: '4px' }}>{phoneError}</p>}
+                </div>
+                <div className="register-form-group">
+                  <label className="register-form-label">Email ID <span style={{ color: '#888', fontWeight: 'normal' }}>(optional)</span></label>
+                  <input
+                    className={getInputClass(step1Submitted && (email && !validateEmail(email)))}
+                    placeholder="Email address (optional)"
+                    value={email}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      if (e.target.value && !validateEmail(e.target.value)) {
+                        setEmailError("Please enter a valid email format (e.g., name@example.com).");
+                      } else {
+                        setEmailError("");
+                      }
+                    }}
+                  />
+                  {emailError && <p style={{ color: '#ef4444', fontSize: '0.875rem', marginTop: '4px' }}>{emailError}</p>}
+                  <p style={{ color: '#888', fontSize: '0.85rem', marginTop: '2px' }}>You may leave this blank.</p>
                 </div>
                 <div className="register-form-group">
                   <label className="register-form-label">Alternate Phone</label>

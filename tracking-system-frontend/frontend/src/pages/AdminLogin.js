@@ -3,14 +3,34 @@ import { useNavigate } from "react-router-dom";
 import carLogo from "../trackpro-car.svg";
 
 function AdminLogin() {
-  const [email, setEmail] = useState("");
+  const [mobile, setMobile] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const navigate = useNavigate();
 
+  const validateMobile = (mobile) => {
+    const phoneRegex = /^\d{10}$/;
+    return phoneRegex.test(mobile.replace(/\D/g, ""));
+  };
+
   const handleLogin = async () => {
     setError("");
+
+    if (!mobile) {
+      setError("Mobile number is required. Please enter your mobile number.");
+      return;
+    }
+
+    if (!validateMobile(mobile)) {
+      setError("Invalid mobile number. Please enter a valid 10-digit mobile number.");
+      return;
+    }
+
+    if (!password) {
+      setError("Password is required. Please enter your password.");
+      return;
+    }
 
     try {
       const response = await fetch(`${process.env.REACT_APP_API_URL}/users/login`, {
@@ -18,7 +38,7 @@ function AdminLogin() {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ phone: mobile, password }),
       });
 
       if (!response.ok) {
@@ -118,12 +138,14 @@ function AdminLogin() {
 
             <form className="form-grid" onSubmit={(e) => { e.preventDefault(); handleLogin(); }}>
               <div className="form-group">
-                <label className="form-label">Email</label>
+                <label className="form-label">Mobile Number</label>
                 <input
                   className="input-field"
-                  placeholder="Enter your email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Enter your 10-digit mobile number"
+                  maxLength={10}
+                  inputMode="numeric"
+                  value={mobile}
+                  onChange={(e) => setMobile(e.target.value.replace(/\D/g, ""))}
                 />
               </div>
               <div className="form-group">
