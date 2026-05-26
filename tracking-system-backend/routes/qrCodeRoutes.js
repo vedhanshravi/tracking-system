@@ -472,33 +472,15 @@ router.post("/assign-to-dealer", verifyToken, verifyAdmin, async (req, res) => {
 
     for (const qrInput of qrCodes) {
       try {
-        // Determine if input is ID (number) or value (string)
-        const isId = !isNaN(qrInput);
-        let checkResult;
+        const qrCode = await getQrCodeByValueOrId(qrInput);
 
-        if (isId) {
-          // Query by ID
-          checkResult = await pool.query(
-            `SELECT id, status, qr_code_value FROM qr_codes WHERE id = $1`,
-            [parseInt(qrInput)]
-          );
-        } else {
-          // Query by value
-          checkResult = await pool.query(
-            `SELECT id, status, qr_code_value FROM qr_codes WHERE qr_code_value = $1`,
-            [qrInput]
-          );
-        }
-
-        if (checkResult.rows.length === 0) {
+        if (!qrCode) {
           failedCodes.push({
             qrInput,
-            reason: `QR code (${isId ? "ID" : "value"}) not found`,
+            reason: "QR code not found",
           });
           continue;
         }
-
-        const qrCode = checkResult.rows[0];
 
         if (qrCode.status !== "Available") {
           failedCodes.push({
@@ -528,7 +510,7 @@ router.post("/assign-to-dealer", verifyToken, verifyAdmin, async (req, res) => {
             dealerId,
             dealerName: payloadDealerName,
             qrCodeValue: qrCode.qr_code_value,
-            inputType: isId ? "ID" : "VALUE",
+            inputType: extractQrCodeIdFromValue(qrInput) ? "ID" : "VALUE",
           },
           req.user.id || req.user.userId,
           req
