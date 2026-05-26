@@ -838,7 +838,38 @@ router.get("/check/:qrCodeValue/vehicle/:vehicleId", async (req, res) => {
   }
 });
 
-// 7. Get QR Code Inventory Summary (Dealer-wise)
+// 7. Get QR Code Image
+router.get("/:qrCodeId/image", verifyToken, verifyAdmin, async (req, res) => {
+  const { qrCodeId } = req.params;
+
+  try {
+    const result = await pool.query(
+      `SELECT qr_code_value FROM qr_codes WHERE id = $1`,
+      [qrCodeId]
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ message: "QR code not found" });
+    }
+
+    const qrCodeValue = String(result.rows[0].qr_code_value);
+    const imageBuffer = await QRCode.toBuffer(qrCodeValue, {
+      type: "png",
+      errorCorrectionLevel: "H",
+      margin: 1,
+      scale: 6,
+    });
+
+    res.setHeader("Content-Type", "image/png");
+    res.setHeader("Content-Disposition", `inline; filename="qr-${qrCodeId}.png"`);
+    res.send(imageBuffer);
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
+// 8. Get QR Code Inventory Summary (Dealer-wise)
 router.get("/summary/dealer-inventory", verifyToken, verifyAdmin, async (req, res) => {
   try {
     const result = await pool.query(

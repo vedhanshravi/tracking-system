@@ -103,6 +103,140 @@ function QRCodeList() {
     setPagination({ ...pagination, page: 1 });
   };
 
+  const getAuthHeaders = () => ({
+    Authorization: `Bearer ${localStorage.getItem("token")}`,
+  });
+
+  const blobToDataUrl = (blob) => new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onloadend = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error("Failed to read QR image"));
+    reader.readAsDataURL(blob);
+  });
+
+  const getQrImageDataUrl = async (qrId) => {
+    const response = await fetch(
+      `${process.env.REACT_APP_API_URL}/qr-codes/${qrId}/image`,
+      {
+        headers: getAuthHeaders(),
+      }
+    );
+
+    if (!response.ok) {
+      throw new Error(`Failed to load QR image for ${qrId}`);
+    }
+
+    const blob = await response.blob();
+    return blobToDataUrl(blob);
+  };
+
+  const handleDownloadQRCodes = () => {
+    if (!qrCodes.length) {
+      return;
+    }
+
+    const csvContent = [
+      ["ID", "QR Code", "Dealer ID", "Vehicle", "Activator ID", "Status", "Assigned Date", "Activated Date"],
+      ...qrCodes.map((qr) => [
+        qr.id ?? "",
+        qr.qr_code_value ?? "",
+        qr.dealer_id ?? "",
+        qr.vehicle_display_name || qr.vehicle_number || "",
+        qr.activator_id ?? "",
+        qr.status ?? "",
+        qr.assigned_date ? new Date(qr.assigned_date).toISOString() : "",
+        qr.activated_date ? new Date(qr.activated_date).toISOString() : "",
+      ]),
+    ]
+      .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(","))
+      .join("\n");
+
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `qr-codes-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-")}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleDownloadQrImages = async () => {
+    if (!qrCodes.length) {
+      return;
+    }
+
+    for (const qr of qrCodes) {
+      const dataUrl = await getQrImageDataUrl(qr.id);
+      const link = document.createElement("a");
+      link.href = dataUrl;
+      link.download = `qr-${qr.id}.png`;
+      link.click();
+    }
+  };
+
+  const handlePrintQRCodes = async () => {
+    if (!qrCodes.length) {
+      return;
+    }
+
+    const qrImages = await Promise.all(
+      qrCodes.map(async (qr) => ({
+        id: qr.id,
+        label: qr.qr_code_value,
+        dataUrl: await getQrImageDataUrl(qr.id),
+      }))
+    );
+
+    const printWindow = window.open("", "_blank", "width=900,height=700");
+
+    if (!printWindow) {
+      return;
+    }
+
+    printWindow.document.write(`
+      <html>
+        <head>
+          <title>QR Codes Print</title>
+          <style>
+            body { font-family: Arial, sans-serif; margin: 24px; color: #111; }
+            .qr-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 24px; }
+            .qr-card { border: 1px solid #d1d5db; border-radius: 12px; padding: 16px; text-align: center; }
+            .qr-card img { width: 180px; height: 180px; display: block; margin: 0 auto 12px; }
+            .qr-label { font-size: 12px; word-break: break-all; }
+            @media print {
+              body { margin: 0; }
+              .qr-grid { gap: 18px; }
+              .qr-card { break-inside: avoid; }
+            }
+          </style>
+        </head>
+        <body>
+          <h2>QR Codes</h2>
+          <div class="qr-grid">
+            ${qrImages
+              .map(
+                (item) => `
+                  <div class="qr-card">
+                    <img src="${item.dataUrl}" alt="QR Code ${item.id}" />
+                    <div class="qr-label">ID: ${item.id}</div>
+                    <div class="qr-label">${item.label}</div>
+                  </div>`
+              )
+              .join("")}
+          </div>
+          <script>
+            window.onload = () => {
+              window.focus();
+              window.print();
+              setTimeout(() => window.close(), 500);
+            };
+          <\/script>
+        </body>
+      </html>
+    `);
+    printWindow.document.close();
+  };
+
   return (
     <div className="page-container">
       <div className="page-card" style={{ maxWidth: 1200 }}>
@@ -218,10 +352,34 @@ function QRCodeList() {
               <p className="page-subtitle">No QR codes found</p>
             ) : (
               <>
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: 12, marginBottom: 12, flexWrap: "wrap" }}>
+                  <button
+                    className="primary-btn"
+                    onClick={handleDownloadQRCodes}
+                    style={{ width: "auto", minWidth: 140 }}
+                  >
+                    Download CSV
+                  </button>
+                  <button
+                    className="secondary-btn"
+                    onClick={handleDownloadQrImages}
+                    style={{ width: "auto", minWidth: 160 }}
+                  >
+                    Download QR Images
+                  </button>
+                  <button
+                    className="secondary-btn"
+                    onClick={handlePrintQRCodes}
+                    style={{ width: "auto", minWidth: 140 }}
+                  >
+                    Print QR Codes
+                  </button>
+                </div>
                 <div className="table-card">
                   <table>
                     <thead>
                       <tr>
+                        <th>ID</th>
                         <th>QR Code</th>
                         <th>Dealer ID</th>
                         <th>Vehicle</th>
@@ -234,6 +392,7 @@ function QRCodeList() {
                     <tbody>
                       {qrCodes.map((qr) => (
                         <tr key={qr.id}>
+                          <td>{qr.id ?? "-"}</td>
                           <td style={{ fontSize: "0.85rem", fontFamily: "monospace" }}>
                             {qr.qr_code_value}
                           </td>
