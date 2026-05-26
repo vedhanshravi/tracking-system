@@ -2,17 +2,18 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import carLogo from "../trackpro-car.svg";
 
+
 function Login() {
-  const [email, setEmail] = useState("");
+  const [mobile, setMobile] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [showErrorModal, setShowErrorModal] = useState(false);
   const navigate = useNavigate();
 
-  const validateEmail = (email) => {
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    return emailRegex.test(email);
+  const validateMobile = (mobile) => {
+    const phoneRegex = /^\d{10}$/;
+    return phoneRegex.test(mobile.replace(/\D/g, ""));
   };
 
   const validatePassword = (password) => {
@@ -23,15 +24,15 @@ function Login() {
   const handleLogin = async () => {
     setError("");
 
-    // Check if email is empty
-    if (!email) {
-      setError("Email field is required. Please enter your email address.");
+    // Check if mobile is empty
+    if (!mobile) {
+      setError("Mobile number is required. Please enter your mobile number.");
       setShowErrorModal(true);
       return;
     }
 
-    if (!validateEmail(email)) {
-      setError("Invalid email format. Please enter a valid email address (e.g., name@example.com).");
+    if (!validateMobile(mobile)) {
+      setError("Invalid mobile number. Please enter a valid 10-digit mobile number.");
       setShowErrorModal(true);
       return;
     }
@@ -55,7 +56,7 @@ function Login() {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ phone: mobile, password }),
       });
 
       const data = await response.json().catch(() => null);
@@ -63,9 +64,9 @@ function Login() {
       if (!response.ok) {
         let message = "Server error. Please try again later.";
         if (response.status === 401 || response.status === 403) {
-          message = "Authentication failed. Email or password is incorrect. Please check your credentials and try again.";
+          message = "Authentication failed. Mobile number or password is incorrect. Please check your credentials and try again.";
         } else if (response.status === 400) {
-          message = data?.message || "Invalid login request. Please check your email and password and try again.";
+          message = data?.message || "Invalid login request. Please check your mobile number and password and try again.";
         } else if (data?.message) {
           message = data.message;
         }
@@ -179,16 +180,19 @@ function Login() {
             <h1>Welcome back</h1>
             <p className="page-subtitle">Sign in to your account to continue</p>
 
+
             <form autoComplete="off" className="form-grid" onSubmit={(e) => { e.preventDefault(); handleLogin(); }}>
               <div className="form-group">
-                <label className="form-label">Email</label>
+                <label className="form-label">Mobile Number</label>
                 <input
-                  name="email"
+                  name="mobile"
                   autoComplete="off"
                   className="input-field"
-                  placeholder="Enter your email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Enter your 10-digit mobile number"
+                  value={mobile}
+                  maxLength={10}
+                  inputMode="numeric"
+                  onChange={(e) => setMobile(e.target.value.replace(/\D/g, ""))}
                 />
               </div>
 
