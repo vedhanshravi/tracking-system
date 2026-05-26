@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { Html5QrcodeScanner } from "html5-qrcode";
 import carLogo from "../trackpro-car.svg";
 import UserQRCodes from "../components/UserQRCodes";
 import "./Register.css";
@@ -19,6 +20,15 @@ function Dashboard() {
   const [showAddVehicleSuccessModal, setShowAddVehicleSuccessModal] = useState(false);
   const [showAddVehicleErrorModal, setShowAddVehicleErrorModal] = useState(false);
   const [addVehicleErrorMessage, setAddVehicleErrorMessage] = useState("");
+  const [qrTaggingMethod, setQrTaggingMethod] = useState("");
+  const [qrInputValue, setQrInputValue] = useState("");
+  const [qrValidationMessage, setQrValidationMessage] = useState("");
+  const [qrValidationMessageType, setQrValidationMessageType] = useState("");
+  const [qrTaggedData, setQrTaggedData] = useState(null);
+  const [activatorName, setActivatorName] = useState("");
+  const [activatorId, setActivatorId] = useState("");
+  const [isScannerActive, setIsScannerActive] = useState(false);
+  const [showQrInfo, setShowQrInfo] = useState(false);
 
   const [actionModal, setActionModal] = useState({
     visible: false,
@@ -30,6 +40,9 @@ function Dashboard() {
     onConfirm: null,
     onCancel: null,
   });
+
+  const scannerRef = useRef(null);
+  const qrInfoRef = useRef(null);
 
   const getUserFullName = user
     ? `${user.first_name || ""}${user.middle_name ? ` ${user.middle_name}` : ""}${user.last_name ? ` ${user.last_name}` : ""}`.trim()
@@ -259,6 +272,181 @@ function Dashboard() {
     }
   }, [user]);
 
+  useEffect(() => {
+    return () => stopScanner();
+  }, []);
+
+  useEffect(() => {
+    if (qrTaggingMethod !== "value") {
+      stopScanner();
+    }
+  }, [qrTaggingMethod]);
+
+  useEffect(() => {
+    if (activeTab !== "add") {
+      stopScanner();
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (!showQrInfo) {
+      return;
+    }
+
+    const handleClickOutside = (event) => {
+      if (qrInfoRef.current && !qrInfoRef.current.contains(event.target)) {
+        setShowQrInfo(false);
+      }
+    };
+
+    document.addEventListener("mousedown", handleClickOutside);
+    return () => document.removeEventListener("mousedown", handleClickOutside);
+  }, [showQrInfo]);
+
+  const stopScanner = () => {
+    try {
+      if (scannerRef.current) {
+        scannerRef.current.clear();
+      }
+    } catch (err) {
+      console.error("Failed to stop QR scanner", err);
+    } finally {
+      scannerRef.current = null;
+      setIsScannerActive(false);
+    }
+  };
+
+  const validateQRCode = async (overrideValue) => {
+    const trimmedValue = (overrideValue || qrInputValue).trim();
+
+    if (!trimmedValue) {
+      setQrValidationMessage("Please enter a QR code ID or value");
+      setQrValidationMessageType("error");
+      return;
+    }
+
+    setQrInputValue(trimmedValue);
+
+    try {
+      const isId = /^\d+$/.test(trimmedValue);
+      const response = await fetch(`${process.env.REACT_APP_API_URL}/qr-codes/check/${encodeURIComponent(trimmedValue)}`);
+      const data = await response.json();
+
+      if (!response.ok || !data.isValid) {
+        setQrValidationMessage(data.message || "QR code is invalid or already assigned");
+        setQrValidationMessageType("error");
+        setQrTaggedData(null);
+        return;
+      }
+
+      setQrValidationMessage(data.message || "QR code validated successfully!");
+      setQrValidationMessageType("success");
+      setQrTaggedData({
+        qrCodeId: data.qrCodeId,
+        qrValue: data.qrCodeValue || trimmedValue,
+        inputType: isId ? "ID" : "VALUE",
+      });
+    } catch (err) {
+      console.error(err);
+      setQrValidationMessage("Error validating QR code");
+      setQrValidationMessageType("error");
+      setQrTaggedData(null);
+    }
+  };
+
+  const handleScanSuccess = async (decodedText) => {
+    const nextValue = decodedText?.trim();
+    if (!nextValue) {
+      setQrValidationMessage("Scanned QR code was empty. Please try again.");
+      setQrValidationMessageType("error");
+      return;
+    }
+
+    setQrInputValue(nextValue);
+    setQrTaggedData(null);
+    setQrValidationMessage("");
+    setQrValidationMessageType("");
+    stopScanner();
+    await validateQRCode(nextValue);
+  };
+
+  const startScanner = () => {
+    if (isScannerActive) {
+      return;
+    }
+
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      setQrValidationMessage("Camera access is not supported in this browser.");
+      setQrValidationMessageType("error");
+      return;
+    }
+
+    if (!scannerRef.current) {
+      scannerRef.current = new Html5QrcodeScanner(
+        "dashboard-qr-scanner-region",
+        {
+          fps: 10,
+          qrbox: { width: 250, height: 250 },
+          rememberLastUsedCamera: true,
+          aspectRatio: 1.0,
+          showTorchButtonIfSupported: true,
+        },
+        false
+      );
+    }
+
+    try {
+      scannerRef.current.render(handleScanSuccess, () => {
+        setQrValidationMessage("Unable to read QR code from camera. Please try again.");
+        setQrValidationMessageType("error");
+      });
+      setIsScannerActive(true);
+    } catch (err) {
+      console.error("Failed to start QR scanner", err);
+      setQrValidationMessage("Unable to start the camera scanner. Please check camera permissions.");
+      setQrValidationMessageType("error");
+      setIsScannerActive(false);
+      stopScanner();
+    }
+  };
+
+  const removeQRTag = () => {
+    setQrTaggedData(null);
+    setQrInputValue("");
+    setQrTaggingMethod("");
+    setQrValidationMessage("");
+    setQrValidationMessageType("");
+    stopScanner();
+  };
+
+  const activateTaggedQRCode = async (vehicleId, token) => {
+    if (!qrTaggedData?.qrCodeId) {
+      return;
+    }
+
+    const response = await fetch(`${process.env.REACT_APP_API_URL}/qr-codes/activate`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify({
+        qrCodeId: qrTaggedData.qrCodeId,
+        vehicleId,
+        activatorId: activatorId || undefined,
+        activatorName: activatorName || undefined,
+      }),
+    });
+
+    const data = await response.json();
+
+    if (!response.ok) {
+      throw new Error(data.message || "Failed to tag QR code to the vehicle.");
+    }
+
+    return data;
+  };
+
   const handleLogout = () => {
     localStorage.removeItem("token");
     navigate("/");
@@ -380,9 +568,11 @@ function Dashboard() {
       actionMessage = `Emergency contact error: ${emergencyContactErr}.`;
     } else if (vehicleNumberErr) {
       actionMessage = `Vehicle number error: ${vehicleNumberErr}.`;
+    } else if (qrTaggingMethod && !qrTaggedData) {
+      actionMessage = "Please validate the selected QR code before continuing.";
     }
 
-    if (!vehicleDisplayName || ownerPhoneErr || emergencyContactErr || vehicleNumberErr) {
+    if (!vehicleDisplayName || ownerPhoneErr || emergencyContactErr || vehicleNumberErr || (qrTaggingMethod && !qrTaggedData)) {
       openActionModal({
         title: "Invalid vehicle details",
         message: actionMessage,
@@ -406,6 +596,9 @@ function Dashboard() {
     formData.append("ownerName", getUserFullName);
     formData.append("ownerPhone", ownerPhone);
     formData.append("emergencyContact", emergencyContact);
+    if (qrTaggedData) {
+      formData.append("qrCodeId", qrTaggedData.qrCodeId);
+    }
     if (rcFile) formData.append("rc", rcFile);
     if (adharFile) formData.append("adhar", adharFile);
 
@@ -419,12 +612,31 @@ function Dashboard() {
 
     const data = await response.json();
     if (response.ok) {
+      const vehicleId = data.vehicleId;
+
+      if (qrTaggedData) {
+        try {
+          await activateTaggedQRCode(vehicleId, token);
+        } catch (tagError) {
+          setAddVehicleErrorMessage(tagError.message || "Unable to tag the QR code to the vehicle.");
+          setShowAddVehicleErrorModal(true);
+          return;
+        }
+      }
+
       setVehicleDisplayName("");
       setVehicleNumber("");
       setOwnerPhone("");
       setEmergencyContact("");
       setRcFile(null);
       setAdharFile(null);
+      setQrTaggedData(null);
+      setQrInputValue("");
+      setQrTaggingMethod("");
+      setQrValidationMessage("");
+      setQrValidationMessageType("");
+      setActivatorName("");
+      setActivatorId("");
       setValidationErrors({ ownerPhoneError: "", emergencyContactError: "", vehicleNumberError: "" });
       setShowAddVehicleSuccessModal(true);
       fetchVehicles();
@@ -938,6 +1150,228 @@ function Dashboard() {
                   <input className="input-field" type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={(e) => setAdharFile(e.target.files[0])} />
                 </div>
               </div>
+
+              <div style={{ marginTop: 24, paddingTop: 20, borderTop: '1px solid rgba(255,255,255,0.1)' }}>
+                <div className="register-section-title-row" ref={qrInfoRef}>
+                  <h4 className="register-section-title">Tag QR Code to Vehicle (Optional)</h4>
+                  <button
+                    type="button"
+                    className="register-info-icon"
+                    aria-label="Show QR tagging help"
+                    aria-expanded={showQrInfo}
+                    onClick={() => setShowQrInfo((prev) => !prev)}
+                  >
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <circle cx="12" cy="12" r="10" />
+                      <path d="M12 16v-4" />
+                      <path d="M12 8h.01" />
+                    </svg>
+                  </button>
+                  {showQrInfo && (
+                    <div className="register-info-popover">
+                      Optional: enter a QR code ID or scan a QR code to link it to the vehicle.
+                    </div>
+                  )}
+                </div>
+
+                {!qrTaggedData ? (
+                  <>
+                    <div className="register-form-group" style={{ marginBottom: 12 }}>
+                      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                          <input
+                            type="radio"
+                            value="id"
+                            checked={qrTaggingMethod === 'id'}
+                            onChange={(e) => {
+                              setQrTaggingMethod(e.target.value);
+                              setQrInputValue("");
+                              setQrValidationMessage("");
+                            }}
+                          />
+                          Enter QR Code ID
+                        </label>
+                        <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
+                          <input
+                            type="radio"
+                            value="value"
+                            checked={qrTaggingMethod === 'value'}
+                            onChange={(e) => {
+                              setQrTaggingMethod(e.target.value);
+                              setQrInputValue("");
+                              setQrValidationMessage("");
+                            }}
+                          />
+                          Scan QR Code
+                        </label>
+                      </div>
+                    </div>
+
+                    {qrTaggingMethod === 'id' && (
+                      <div className="register-form-group">
+                        <label className="register-form-label">Enter QR Code ID</label>
+                        <div style={{ display: 'flex', gap: 8 }}>
+                          <input
+                            className="register-input-field"
+                            placeholder="e.g., 123"
+                            value={qrInputValue}
+                            onChange={(e) => {
+                              setQrInputValue(e.target.value);
+                              setQrTaggedData(null);
+                              setQrValidationMessage("");
+                              setQrValidationMessageType("");
+                            }}
+                            onKeyPress={(e) => e.key === 'Enter' && validateQRCode()}
+                          />
+                          <button
+                            type="button"
+                            onClick={() => validateQRCode()}
+                            style={{
+                              padding: '8px 16px',
+                              borderRadius: 6,
+                              border: '1px solid rgba(56, 224, 178, 0.3)',
+                              background: 'rgba(56, 224, 178, 0.1)',
+                              color: '#38e0b2',
+                              cursor: 'pointer',
+                              fontSize: '0.875rem',
+                              fontWeight: 500,
+                              whiteSpace: 'nowrap',
+                            }}
+                          >
+                            Validate
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {qrTaggingMethod === 'value' && (
+                      <div className="register-form-group">
+                        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            onClick={startScanner}
+                            disabled={isScannerActive}
+                            style={{
+                              padding: '8px 14px',
+                              borderRadius: 6,
+                              border: '1px solid rgba(56, 224, 178, 0.3)',
+                              background: isScannerActive ? 'rgba(56, 224, 178, 0.08)' : 'rgba(56, 224, 178, 0.12)',
+                              color: '#38e0b2',
+                              cursor: isScannerActive ? 'not-allowed' : 'pointer',
+                              fontSize: '0.875rem',
+                              fontWeight: 500,
+                            }}
+                          >
+                            {isScannerActive ? 'Camera Running' : 'Start Camera Scan'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={stopScanner}
+                            disabled={!isScannerActive}
+                            style={{
+                              padding: '8px 14px',
+                              borderRadius: 6,
+                              border: '1px solid rgba(255, 107, 122, 0.35)',
+                              background: 'transparent',
+                              color: '#ff6b7a',
+                              cursor: !isScannerActive ? 'not-allowed' : 'pointer',
+                              fontSize: '0.875rem',
+                              fontWeight: 500,
+                            }}
+                          >
+                            Stop Camera
+                          </button>
+                        </div>
+                        <div
+                          id="dashboard-qr-scanner-region"
+                          style={{
+                            marginTop: 12,
+                            borderRadius: 12,
+                            overflow: 'hidden',
+                            border: '1px solid rgba(255,255,255,0.08)',
+                            minHeight: isScannerActive ? 320 : 0,
+                          }}
+                        />
+                        <p style={{
+                          color: '#b9c4bf',
+                          fontSize: '0.85rem',
+                          marginTop: 8,
+                          lineHeight: 1.5,
+                        }}>
+                          Scan a QR code to auto-fill and validate the code.
+                        </p>
+                      </div>
+                    )}
+
+                    <div style={{ marginTop: 12, display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))' }}>
+                      <div className="register-form-group">
+                        <label className="register-form-label">Activator Name (Optional)</label>
+                        <input
+                          className="register-input-field"
+                          placeholder="Enter activator name"
+                          value={activatorName}
+                          onChange={(e) => setActivatorName(e.target.value)}
+                        />
+                      </div>
+                      <div className="register-form-group">
+                        <label className="register-form-label">Activator ID (Optional)</label>
+                        <input
+                          className="register-input-field"
+                          placeholder="Enter activator ID"
+                          value={activatorId}
+                          onChange={(e) => setActivatorId(e.target.value)}
+                        />
+                      </div>
+                    </div>
+                    <p className="register-help-text" style={{ marginTop: 8 }}>
+                      Optional: leave these blank to use the logged-in user as the activator.
+                    </p>
+
+                    {qrValidationMessage && (
+                      <p style={{
+                        color: qrValidationMessageType === 'success' ? '#34d399' : '#ff6b7a',
+                        fontSize: '0.875rem',
+                        marginTop: '4px',
+                      }}>
+                        {qrValidationMessage}
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <div style={{
+                    background: 'rgba(52, 211, 153, 0.08)',
+                    border: '1px solid rgba(52, 211, 153, 0.2)',
+                    borderRadius: 10,
+                    padding: 12,
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                  }}>
+                    <div>
+                      <p style={{ margin: 0, color: '#a8f0dd', fontSize: '0.875rem' }}>QR Code Tagged</p>
+                      <p style={{ margin: '4px 0 0', color: '#f6fff9', fontSize: '0.9rem', fontWeight: 500 }}>
+                        {qrTaggedData.inputType === 'ID' ? `ID: ${qrTaggedData.qrCodeId}` : `Value: ${qrTaggedData.qrValue}`}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={removeQRTag}
+                      style={{
+                        padding: '6px 12px',
+                        borderRadius: 6,
+                        border: '1px solid rgba(255, 107, 122, 0.3)',
+                        background: 'transparent',
+                        color: '#ff6b7a',
+                        cursor: 'pointer',
+                        fontSize: '0.85rem',
+                      }}
+                    >
+                      Remove
+                    </button>
+                  </div>
+                )}
+              </div>
+
               <button className="primary-btn" onClick={handleAddVehicle}>Add Vehicle</button>
             </div>
           )}
