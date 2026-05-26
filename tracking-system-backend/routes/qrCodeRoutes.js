@@ -166,6 +166,43 @@ function coerceDealerValue(value) {
   return value;
 }
 
+function coerceDealerId(value) {
+  if (value === undefined || value === null || value === "") {
+    return null;
+  }
+
+  if (typeof value === "number") {
+    return Number.isFinite(value) ? Math.trunc(value) : null;
+  }
+
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (!trimmed) {
+      return null;
+    }
+
+    if (!/^\d+$/.test(trimmed)) {
+      return null;
+    }
+
+    return parseInt(trimmed, 10);
+  }
+
+  return null;
+}
+
+function resolveCreatedByMetadata(user) {
+  const trimmedName = [user?.firstName, user?.middleName, user?.lastName]
+    .filter(Boolean)
+    .join(" ")
+    .trim();
+
+  return {
+    createdById: user?.id ?? user?.userId ?? null,
+    createdByName: user?.name || trimmedName || user?.email || null,
+  };
+}
+
 function extractQrCodeIdFromValue(value) {
   if (value === undefined || value === null) {
     return null;
@@ -347,17 +384,23 @@ router.post("/generate", verifyToken, verifyAdmin, async (req, res) => {
     }
 
     const generatedQRCodes = [];
-    const payloadDealerId = coerceDealerValue(dealerId);
+    const payloadDealerId = coerceDealerId(dealerId);
     const payloadDealerName = coerceDealerValue(dealerName);
+
+    if (dealerId !== undefined && dealerId !== null && dealerId !== "" && payloadDealerId === null) {
+      return res.status(400).json({ message: "Dealer ID must be a valid numeric ID" });
+    }
+
+    const { createdById, createdByName } = resolveCreatedByMetadata(req.user);
 
     for (let i = 0; i < quantity; i++) {
       const tempQrValue = generateQrCodeValue();
 
       const result = await pool.query(
-        `INSERT INTO qr_codes (qr_code_value, dealer_id, dealer_name, status, created_by_id)
-         VALUES ($1, $2, $3, 'Available', $4)
+        `INSERT INTO qr_codes (qr_code_value, dealer_id, dealer_name, status, created_by_id, created_by_name)
+         VALUES ($1, $2, $3, 'Available', $4, $5)
          RETURNING id`,
-        [tempQrValue, payloadDealerId, payloadDealerName, req.user.id || req.user.userId]
+        [tempQrValue, payloadDealerId, payloadDealerName, createdById, createdByName]
       );
 
       const qrCodeId = result.rows[0].id;
@@ -384,7 +427,7 @@ router.post("/generate", verifyToken, verifyAdmin, async (req, res) => {
         qrCodeId,
         "GENERATED",
         { dealerId: payloadDealerId, dealerName: payloadDealerName },
-        req.user.id || req.user.userId,
+        createdById,
         req
       );
     }
@@ -417,10 +460,14 @@ router.post("/assign-to-dealer", verifyToken, verifyAdmin, async (req, res) => {
       return res.status(400).json({ message: "Dealer ID is required" });
     }
 
+    const payloadDealerId = coerceDealerId(dealerId);
+    if (payloadDealerId === null) {
+      return res.status(400).json({ message: "Dealer ID must be a valid numeric ID" });
+    }
+
     const assignmentResults = [];
     const failedCodes = [];
 
-    const payloadDealerId = coerceDealerValue(dealerId);
     const payloadDealerName = coerceDealerValue(dealerName);
 
     for (const qrInput of qrCodes) {
