@@ -11,18 +11,45 @@ let usersTableReady = false;
 
 async function ensureUsersTable() {
   if (usersTableReady) return;
+
   await pool.query(`
     CREATE TABLE IF NOT EXISTS users (
       id SERIAL PRIMARY KEY,
       name VARCHAR(100) NOT NULL,
-      email VARCHAR(100) UNIQUE NOT NULL,
+      email VARCHAR(100),
       password VARCHAR(255) NOT NULL,
       phone VARCHAR(20),
       role VARCHAR(20) DEFAULT 'user',
       created_at TIMESTAMP DEFAULT NOW()
     )
   `);
+
+  try {
+    await pool.query(`ALTER TABLE users ALTER COLUMN email DROP NOT NULL`);
+  } catch (err) {
+    console.error("Failed to make users.email nullable:", err);
+  }
+
+  try {
+    await pool.query(`
+      CREATE UNIQUE INDEX IF NOT EXISTS users_phone_unique_idx
+      ON users(phone)
+      WHERE phone IS NOT NULL
+    `);
+  } catch (err) {
+    console.error("Failed to ensure unique phone index:", err);
+  }
+
   usersTableReady = true;
+}
+
+function normalizePhone(phone) {
+  return String(phone || "").replace(/\D/g, "");
+}
+
+function normalizeEmail(email) {
+  const trimmed = String(email || "").trim();
+  return trimmed === "" ? null : trimmed;
 }
 
 async function ensurePasswordResetOtpTable() {
@@ -245,16 +272,18 @@ exports.createUser = async (req, res) => {
       razorpay_signature,
     } = req.body;
 
+    const normalizedPhone = normalizePhone(phone);
+    const normalizedEmail = normalizeEmail(email);
+
     if (
       !firstName ||
       !lastName ||
-      !phone ||
+      !normalizedPhone ||
       !city ||
       !state ||
       !country ||
       !postalCode ||
       !addressLine1 ||
-      !email ||
       !password ||
       !subscriptionId
     ) {
@@ -276,6 +305,18 @@ exports.createUser = async (req, res) => {
     );
     if (subscriptionResult.rows.length === 0) {
       return res.status(400).json({ message: "Invalid subscription selection" });
+    }
+
+    const existingPhone = await pool.query("SELECT id FROM users WHERE phone = $1", [normalizedPhone]);
+    if (existingPhone.rows.length > 0) {
+      return res.status(400).json({ message: "Mobile number is already registered" });
+    }
+
+    if (normalizedEmail) {
+      const existingEmail = await pool.query("SELECT id FROM users WHERE email = $1", [normalizedEmail]);
+      if (existingEmail.rows.length > 0) {
+        return res.status(400).json({ message: "Email is already registered" });
+      }
     }
 
     if (razorpay_order_id || razorpay_payment_id || razorpay_signature) {
@@ -321,7 +362,7 @@ exports.createUser = async (req, res) => {
         firstName,
         middleName || null,
         lastName,
-        phone,
+        normalizedPhone,
         alternatePhone || null,
         city,
         state,
@@ -329,7 +370,7 @@ exports.createUser = async (req, res) => {
         postalCode,
         addressLine1,
         addressLine2 || null,
-        email,
+        normalizedEmail,
         hashedPassword,
         selectedSubscriptionId,
         subscriptionStart,
@@ -380,13 +421,19 @@ exports.loginUser = async (req, res) => {
     await ensureSubscriptionTable();
     await ensureUserSubscriptionColumn();
 
-    const { email, password } = req.body;
+    const { phone, password } = req.body;
+    const normalizedPhone = normalizePhone(phone);
+
+    if (!normalizedPhone || !password) {
+      return res.status(400).json({ message: "Mobile number and password are required" });
+    }
+
     const result = await pool.query(
-      "SELECT * FROM users WHERE email = $1",
-      [email]
+      "SELECT * FROM users WHERE phone = $1",
+      [normalizedPhone]
     );
     if (result.rows.length === 0) {
-      return res.status(400).json({ message: "User not found" });
+      return res.status(400).json({ message: "Invalid credentials" });
     }
     const user = result.rows[0];
     const isMatch = await bcrypt.compare(password, user.password);

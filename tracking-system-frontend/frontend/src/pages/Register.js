@@ -266,14 +266,10 @@ function Register() {
         showError("Last Name Required", "Please enter your last name.");
         return false;
       }
-      
-      // Check email
-      if (!email) {
-        showError("Email field is required", "Please enter your email address.");
-        return false;
-      }
-      if (!validateEmail(email)) {
-        showError("Invalid email format", "Please enter a valid email address (e.g., name@example.com).");
+
+      // Email is optional, but if provided, must be valid
+      if (email && !validateEmail(email)) {
+        showError("Invalid email format", "Please enter a valid email address (e.g., name@example.com) or leave blank.");
         return false;
       }
 
@@ -1052,10 +1048,10 @@ function Register() {
             <h3 className="register-section-title">Account Credentials</h3>
             <div className="register-form-grid">
               <div className="register-form-group full-width">
-                <label className="register-form-label">Email ID *</label>
+                <label className="register-form-label">Email ID <span style={{ color: '#888', fontWeight: 'normal' }}>(optional)</span></label>
                 <input
-                  className={getInputClass(step1Submitted && (!email || !validateEmail(email)))}
-                  placeholder="Email address"
+                  className={getInputClass(step1Submitted && (email && !validateEmail(email)))}
+                  placeholder="Email address (optional)"
                   value={email}
                   onChange={(e) => {
                     setEmail(e.target.value);
