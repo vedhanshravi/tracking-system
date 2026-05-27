@@ -204,18 +204,6 @@ function Login() {
     };
   }, [showScannerModal, startScanner, stopScanner]);
 
-  const closeScanOverlay = () => {
-    setShowScanOverlay(false);
-    setScanResult("");
-    setScanUrl("");
-  };
-
-  const openScannedLink = () => {
-    if (!scanUrl) return;
-    window.open(scanUrl, "_blank", "noopener,noreferrer");
-    closeScanOverlay();
-  };
-
   return (
     <div className="page-container login-page">
       <div className="login-split">
@@ -396,6 +384,7 @@ function Login() {
         </div>
       )}
     </div>
+  );
 }
 
 export default Login;
