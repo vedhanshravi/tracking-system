@@ -187,7 +187,7 @@ function Register() {
       }
 
       const qrDecoder = new Html5Qrcode("qr-scanner-region");
-      const decodedText = await qrDecoder.scanFile(file, false);
+      const decodedText = await qrDecoder.scanFile(file, true);
       await validateQRCode(decodedText);
       await qrDecoder.clear();
     } catch (err) {

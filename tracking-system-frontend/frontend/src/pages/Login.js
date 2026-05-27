@@ -313,7 +313,7 @@ function Login() {
         </div>
       )}
 
-      <div id="login-qr-scanner-region" style={{ position: 'absolute', left: '-9999px', width: '1px', height: '1px', overflow: 'hidden' }} />
+      <div id="login-qr-scanner-region" style={{ position: 'absolute', left: '-9999px', width: '320px', height: '240px', overflow: 'hidden' }} />
     </div>
   );
 }
