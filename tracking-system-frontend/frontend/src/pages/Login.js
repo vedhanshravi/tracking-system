@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { Html5Qrcode } from "html5-qrcode";
 import carLogo from "../trackpro-car.svg";
@@ -12,7 +12,12 @@ function Login() {
   const [showErrorModal, setShowErrorModal] = useState(false);
   const [scanResult, setScanResult] = useState("");
   const [scanError, setScanError] = useState("");
+  const [scanUrl, setScanUrl] = useState("");
   const [isScannerLoading, setIsScannerLoading] = useState(false);
+  const [showScannerModal, setShowScannerModal] = useState(false);
+  const [modalScanResult, setModalScanResult] = useState("");
+  const [modalScanUrl, setModalScanUrl] = useState("");
+  const html5QrRef = useRef(null);
   const navigate = useNavigate();
 
   const validateMobile = (mobile) => {
@@ -108,8 +113,7 @@ function Login() {
         (window.matchMedia && window.matchMedia("(pointer: coarse)").matches && window.innerWidth <= 900));
 
     if (isMobile) {
-      const input = document.getElementById("scan-camera-input");
-      if (input) input.click();
+      setShowScannerModal(true);
       return;
     }
     navigate("/scanner");
@@ -120,6 +124,7 @@ function Login() {
     e.target.value = "";
     setScanResult("");
     setScanError("");
+    setScanUrl("");
 
     if (!file) return;
 
@@ -135,6 +140,7 @@ function Login() {
       }
 
       setScanResult(trimmedText);
+      setScanUrl(normalizeScannedUrl(trimmedText));
       setScanError("");
     } catch (err) {
       console.error("Login QR scan failed", err);
@@ -144,6 +150,85 @@ function Login() {
       setIsScannerLoading(false);
     }
   };
+
+  const startModalScanner = async () => {
+    try {
+      setIsScannerLoading(true);
+      const qrRegionId = "login-qr-scanner-region";
+      if (html5QrRef.current) {
+        await html5QrRef.current.clear();
+        html5QrRef.current = null;
+      }
+      const html5Qr = new Html5Qrcode(qrRegionId);
+      html5QrRef.current = html5Qr;
+
+      const config = { fps: 10, qrbox: { width: 250, height: 250 } };
+
+      await html5Qr.start(
+        { facingMode: "environment" },
+        config,
+        (decodedText) => {
+          const trimmed = decodedText?.trim();
+          if (!trimmed) return;
+          setModalScanResult(trimmed);
+          setModalScanUrl(normalizeScannedUrl(trimmed));
+        },
+        (error) => {
+          // throttled decode errors — ignore or set ephemeral message
+        }
+      );
+    } catch (err) {
+      console.error("Modal scanner start failed", err);
+      setScanError("Unable to start camera scanner. Please use the Vehicle Scanner again or try the manual scanner.");
+      setShowScannerModal(false);
+    } finally {
+      setIsScannerLoading(false);
+    }
+  };
+
+  const stopModalScanner = async () => {
+    try {
+      if (html5QrRef.current) {
+        await html5QrRef.current.stop();
+        await html5QrRef.current.clear();
+        html5QrRef.current = null;
+      }
+    } catch (err) {
+      console.warn("Error stopping modal scanner", err);
+    }
+    setModalScanResult("");
+    setModalScanUrl("");
+    setShowScannerModal(false);
+  };
+
+  const normalizeScannedUrl = (value) => {
+    if (!value) return "";
+
+    try {
+      const url = new URL(value);
+      return url.href;
+    } catch {
+      if (value.startsWith("/")) {
+        return value;
+      }
+      if (/^[\w-]+(\.[\w-]+)+([\/?#].*)?$/.test(value)) {
+        return `https://${value}`;
+      }
+      return "";
+    }
+  };
+
+  useEffect(() => {
+    if (showScannerModal) {
+      startModalScanner();
+    } else {
+      // ensure scanner stopped when modal hidden
+      if (html5QrRef.current) stopModalScanner();
+    }
+    return () => {
+      if (html5QrRef.current) stopModalScanner();
+    };
+  }, [showScannerModal]);
 
   return (
     <div className="page-container login-page">
@@ -164,8 +249,8 @@ function Login() {
             <p>Secure, paperless vehicle tracking, built for modern owners and fleets.</p>
           </div>
 
-          <div className="feature-list">
-            <div className="feature-item">
+            <div className="feature-list">
+              <div className="feature-item">
               <div className="feature-icon">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M12 3l6 3v5c0 4.66-3.11 8.95-6 9-2.89-.05-6-4.34-6-9V6l6-3z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
@@ -269,11 +354,6 @@ function Login() {
                 </button>
               </div>
 
-              {scanResult && (
-                <p style={{ color: '#0f9d58', marginTop: 10, wordBreak: 'break-word' }}>
-                  QR scanned successfully: {scanResult}
-                </p>
-              )}
               {scanError && (
                 <p style={{ color: '#d32f2f', marginTop: 10 }}>
                   {scanError}
@@ -290,6 +370,35 @@ function Login() {
           </div>
         </section>
       </div>
+        {showScannerModal && (
+          <div className="scanner-modal-overlay">
+            <div className="scanner-modal-content">
+              <div id="login-qr-scanner-region" style={{ width: '100%', height: '100%', display: 'block' }} />
+              {modalScanResult && (
+                <div className="scanner-result-overlay">
+                  <div className="scanner-result-text">{modalScanResult}</div>
+                  {modalScanUrl ? (
+                    <button
+                      type="button"
+                      className="primary-btn"
+                      onClick={() => {
+                        stopModalScanner().then(() => {
+                          if (modalScanUrl.startsWith('/')) navigate(modalScanUrl);
+                          else window.location.href = modalScanUrl;
+                        });
+                      }}
+                    >
+                      Open scanned link
+                    </button>
+                  ) : (
+                    <button type="button" className="secondary-btn" onClick={() => stopModalScanner()}>Close</button>
+                  )}
+                </div>
+              )}
+              <button className="scanner-close-btn" type="button" onClick={() => stopModalScanner()}>Close</button>
+            </div>
+          </div>
+        )}
       {showErrorModal && (
         <div className="register-modal-overlay">
           <div className="register-modal-content">
@@ -313,7 +422,7 @@ function Login() {
         </div>
       )}
 
-      <div id="login-qr-scanner-region" style={{ position: 'absolute', left: '-9999px', width: '320px', height: '240px', overflow: 'hidden' }} />
+      
     </div>
   );
 }
