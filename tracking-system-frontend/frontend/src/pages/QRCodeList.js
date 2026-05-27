@@ -233,12 +233,16 @@ function QRCodeList() {
   };
 
   const handlePrintQRCodes = async () => {
-    if (!qrCodes.length) {
+    if (!selectedQrCodes.length) {
+      alert("Please select at least one QR code to print");
       return;
     }
 
+    // Filter to only get selected QR codes
+    const selectedQrs = qrCodes.filter((qr) => selectedQrCodes.includes(qr.id));
+
     const qrImages = await Promise.all(
-      qrCodes.map(async (qr) => ({
+      selectedQrs.map(async (qr) => ({
         id: qr.id,
         label: qr.qr_code_value,
         dataUrl: await getQrImageDataUrl(qr.id),
@@ -269,7 +273,7 @@ function QRCodeList() {
           </style>
         </head>
         <body>
-          <h2>QR Codes</h2>
+          <h2>QR Codes (${qrImages.length} selected)</h2>
           <div class="qr-grid">
             ${qrImages
               .map(
