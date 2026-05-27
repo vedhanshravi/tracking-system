@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Html5QrcodeScanner } from "html5-qrcode";
+import { Html5Qrcode, Html5QrcodeScanner } from "html5-qrcode";
 import carLogo from "../trackpro-car.svg";
 import "./Register.css";
 
@@ -41,6 +41,7 @@ function Dashboard() {
   });
 
   const scannerRef = useRef(null);
+  const cameraInputRef = useRef(null);
   const qrInfoRef = useRef(null);
 
   const getUserFullName = user
@@ -315,6 +316,35 @@ function Dashboard() {
     }
   };
 
+  const isMobileDevice = () => {
+    return (
+      typeof navigator !== "undefined" &&
+      (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) ||
+        (window.matchMedia && window.matchMedia("(pointer: coarse)").matches && window.innerWidth <= 900))
+    );
+  };
+
+  const handleQrCameraCapture = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    try {
+      if (scannerRef.current) {
+        stopScanner();
+      }
+
+      const qrDecoder = new Html5Qrcode("dashboard-qr-scanner-region");
+      const decodedText = await qrDecoder.scanFile(file, false);
+      await validateQRCode(decodedText);
+      await qrDecoder.clear();
+    } catch (err) {
+      console.error("Failed to scan QR image from camera", err);
+      setQrValidationMessage("Unable to read QR code from camera. Please try again.");
+      setQrValidationMessageType("error");
+    }
+  };
+
   const validateQRCode = async (overrideValue) => {
     const trimmedValue = (overrideValue || qrInputValue).trim();
 
@@ -371,6 +401,13 @@ function Dashboard() {
 
   const startScanner = () => {
     if (isScannerActive) {
+      return;
+    }
+
+    if (isMobileDevice()) {
+      if (cameraInputRef.current) {
+        cameraInputRef.current.click();
+      }
       return;
     }
 
@@ -1244,6 +1281,15 @@ function Dashboard() {
 
                     {qrTaggingMethod === 'value' && (
                       <div className="register-form-group">
+                        <input
+                          ref={cameraInputRef}
+                          id="dashboard-tag-qr-camera-input"
+                          type="file"
+                          accept="image/*"
+                          capture="environment"
+                          style={{ position: 'absolute', left: '-9999px', width: '1px', height: '1px', opacity: 0 }}
+                          onChange={handleQrCameraCapture}
+                        />
                         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                           <button
                             type="button"
