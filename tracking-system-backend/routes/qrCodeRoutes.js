@@ -548,7 +548,20 @@ router.post("/assign-to-dealer", verifyToken, verifyAdmin, async (req, res) => {
 // 3. Get QR Codes List with Filters
 router.get("/list", verifyToken, verifyAdmin, async (req, res) => {
   try {
-    const { dealerId, activatorId, status, activatedDateFrom, activatedDateTo, page = 1, pageSize = 20 } = req.query;
+    const {
+      dealerId,
+      activatorId,
+      status,
+      activatedDateFrom,
+      activatedDateTo,
+      activated_date_from,
+      activated_date_to,
+      page = 1,
+      pageSize = 20,
+    } = req.query;
+
+    const startDate = activatedDateFrom || activated_date_from;
+    const endDate = activatedDateTo || activated_date_to;
 
     const offset = (page - 1) * pageSize;
     const conditions = [];
@@ -570,14 +583,16 @@ router.get("/list", verifyToken, verifyAdmin, async (req, res) => {
       values.push(status);
     }
 
-    if (activatedDateFrom) {
+    if (startDate) {
+      const normalizedStart = `${startDate}T00:00:00.000`;
       conditions.push(`activated_date >= $${paramCount++}`);
-      values.push(activatedDateFrom);
+      values.push(normalizedStart);
     }
 
-    if (activatedDateTo) {
+    if (endDate) {
+      const normalizedEnd = new Date(`${endDate}T23:59:59.999`);
       conditions.push(`activated_date <= $${paramCount++}`);
-      values.push(activatedDateTo);
+      values.push(normalizedEnd.toISOString());
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
@@ -873,16 +888,36 @@ router.get("/:qrCodeId/image", verifyToken, verifyAdmin, async (req, res) => {
 router.get("/summary/dealer-inventory", verifyToken, verifyAdmin, async (req, res) => {
   try {
     const result = await pool.query(
-      `SELECT 
-        dealer_id,
-        COUNT(*) AS total_qr_codes,
-        COUNT(CASE WHEN status = 'Available' THEN 1 END) AS available,
-        COUNT(CASE WHEN status = 'Assigned' THEN 1 END) AS assigned,
-        COUNT(CASE WHEN status = 'Sold' THEN 1 END) AS sold,
-        COUNT(CASE WHEN status = 'Activated' THEN 1 END) AS activated
-       FROM qr_codes
-       GROUP BY dealer_id
-       ORDER BY total_qr_codes DESC`
+      `WITH dealer_stats AS (
+         SELECT
+           dealer_id,
+           COUNT(*) AS total_qr_codes,
+           COUNT(CASE WHEN status = 'Available' THEN 1 END) AS available,
+           COUNT(CASE WHEN status = 'Activated' THEN 1 END) AS activated
+         FROM qr_codes
+         GROUP BY dealer_id
+       ), subscription_breakdown AS (
+         SELECT
+           qr_codes.dealer_id,
+           COALESCE(s.name, 'Unknown') AS subscription_name,
+           COUNT(*) AS activated_count,
+           COALESCE(s.name, 'Unknown') || ': ' || COUNT(*) AS subscription_breakdown
+         FROM qr_codes
+         LEFT JOIN users u ON qr_codes.dealer_id = u.id
+         LEFT JOIN subscriptions s ON u.subscription_id = s.id
+         WHERE qr_codes.status = 'Activated'
+         GROUP BY qr_codes.dealer_id, COALESCE(s.name, 'Unknown')
+       )
+       SELECT
+         ds.dealer_id,
+         ds.total_qr_codes,
+         ds.available,
+         ds.activated,
+         STRING_AGG(sb.subscription_breakdown, ', ' ORDER BY sb.subscription_name) AS subscription_breakdown
+       FROM dealer_stats ds
+       LEFT JOIN subscription_breakdown sb ON ds.dealer_id = sb.dealer_id
+       GROUP BY ds.dealer_id, ds.total_qr_codes, ds.available, ds.activated
+       ORDER BY ds.total_qr_codes DESC`
     );
 
     res.json({

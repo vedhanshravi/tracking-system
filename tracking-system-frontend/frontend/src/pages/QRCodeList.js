@@ -314,7 +314,7 @@ function QRCodeList() {
                 </div>
 
                 <div className="form-group">
-                  <label className="form-label">From Date</label>
+                  <label className="form-label">Activated Date From</label>
                   <input
                     type="date"
                     className="input-field"
@@ -324,7 +324,7 @@ function QRCodeList() {
                 </div>
 
                 <div className="form-group">
-                  <label className="form-label">To Date</label>
+                  <label className="form-label">Activated Date To</label>
                   <input
                     type="date"
                     className="input-field"
@@ -487,15 +487,14 @@ function QRCodeList() {
                   <th>Dealer ID</th>
                   <th>Total QR Codes</th>
                   <th>Available</th>
-                  <th>Assigned</th>
-                  <th>Sold</th>
                   <th>Activated</th>
+                  <th>Subscription Breakdown</th>
                 </tr>
               </thead>
               <tbody>
                 {summary.length === 0 ? (
                   <tr>
-                    <td colSpan="6" style={{ textAlign: "center", padding: 20 }}>
+                    <td colSpan="5" style={{ textAlign: "center", padding: 20 }}>
                       No dealer data available
                     </td>
                   </tr>
@@ -503,13 +502,10 @@ function QRCodeList() {
                   summary.map((item) => (
                     <tr key={item.dealer_id}>
                       <td>{item.dealer_id || "Unassigned"}</td>
-                      <td>
-                        <strong>{item.total_qr_codes}</strong>
-                      </td>
-                      <td>{item.available}</td>
-                      <td>{item.assigned}</td>
-                      <td>{item.sold}</td>
-                      <td>{item.activated}</td>
+                      <td>{item.total_qr_codes ?? 0}</td>
+                      <td>{item.available ?? 0}</td>
+                      <td>{item.activated ?? 0}</td>
+                      <td>{item.subscription_breakdown || "No activated QR codes"}</td>
                     </tr>
                   ))
                 )}
