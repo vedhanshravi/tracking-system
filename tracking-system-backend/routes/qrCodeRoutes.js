@@ -903,7 +903,8 @@ router.get("/summary/dealer-inventory", verifyToken, verifyAdmin, async (req, re
            COUNT(*) AS activated_count,
            COALESCE(s.name, 'Unknown') || ': ' || COUNT(*) AS subscription_breakdown
          FROM qr_codes
-         LEFT JOIN users u ON qr_codes.dealer_id = u.id
+         LEFT JOIN vehicles ON qr_codes.vehicle_id = vehicles.id
+         LEFT JOIN users u ON vehicles.user_id = u.id
          LEFT JOIN subscriptions s ON u.subscription_id = s.id
          WHERE qr_codes.status = 'Activated'
          GROUP BY qr_codes.dealer_id, COALESCE(s.name, 'Unknown')
