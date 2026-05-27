@@ -1,9 +1,11 @@
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import './QRCodeManagement.css';
 
 function QRCodeList() {
   const [qrCodes, setQRCodes] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [selectedQrCodes, setSelectedQrCodes] = useState([]);
+  const masterCheckboxRef = useRef(null);
   const [filters, setFilters] = useState({
     dealerId: "",
     activatorId: "",
@@ -123,6 +125,41 @@ function QRCodeList() {
       dealerId: "",
     });
   };
+
+  // Selection handlers
+  const toggleQrSelection = (qrId) => {
+    setSelectedQrCodes((prev) => {
+      if (prev.includes(qrId)) {
+        return prev.filter((id) => id !== qrId);
+      } else {
+        return [...prev, qrId];
+      }
+    });
+  };
+
+  const selectAllQrCodes = () => {
+    const allIds = qrCodes.map((qr) => qr.id);
+    setSelectedQrCodes(allIds);
+  };
+
+  const deselectAllQrCodes = () => {
+    setSelectedQrCodes([]);
+  };
+
+  // Update master checkbox indeterminate state
+  useEffect(() => {
+    if (masterCheckboxRef.current) {
+      if (selectedQrCodes.length === 0) {
+        masterCheckboxRef.current.indeterminate = false;
+        masterCheckboxRef.current.checked = false;
+      } else if (selectedQrCodes.length === qrCodes.length && qrCodes.length > 0) {
+        masterCheckboxRef.current.indeterminate = false;
+        masterCheckboxRef.current.checked = true;
+      } else {
+        masterCheckboxRef.current.indeterminate = true;
+      }
+    }
+  }, [selectedQrCodes, qrCodes]);
 
   const getAuthHeaders = () => ({
     Authorization: `Bearer ${localStorage.getItem("token")}`,
@@ -366,13 +403,47 @@ function QRCodeList() {
               </div>
             </div>
 
-            {/* Table */}
             {loading ? (
               <p className="page-subtitle">Loading QR codes...</p>
             ) : qrCodes.length === 0 ? (
               <p className="page-subtitle">No QR codes found</p>
             ) : (
               <>
+                {/* Selection Controls */}
+                <div style={{
+                  display: "flex",
+                  justifyContent: "space-between",
+                  alignItems: "center",
+                  marginBottom: 16,
+                  padding: "12px",
+                  background: "rgba(56, 224, 178, 0.05)",
+                  borderRadius: 8,
+                  border: "1px solid rgba(56, 224, 178, 0.1)",
+                  flexWrap: "wrap",
+                  gap: 12,
+                }}>
+                  <div style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
+                    <span style={{ fontSize: "0.9rem", color: "#89b89a" }}>
+                      {selectedQrCodes.length > 0 ? `${selectedQrCodes.length} selected` : "No selection"}
+                    </span>
+                    <button
+                      className="secondary-btn"
+                      onClick={selectAllQrCodes}
+                      style={{ width: "auto", minWidth: 100 }}
+                    >
+                      Select All
+                    </button>
+                    <button
+                      className="secondary-btn"
+                      onClick={deselectAllQrCodes}
+                      style={{ width: "auto", minWidth: 100 }}
+                    >
+                      Deselect All
+                    </button>
+                  </div>
+                </div>
+
+                {/* Action Buttons */}
                 <div style={{ display: "flex", justifyContent: "flex-end", gap: 12, marginBottom: 12, flexWrap: "wrap" }}>
                   <button
                     className="primary-btn"
@@ -400,6 +471,20 @@ function QRCodeList() {
                   <table>
                     <thead>
                       <tr>
+                        <th style={{ width: "40px", textAlign: "center" }}>
+                          <input
+                            ref={masterCheckboxRef}
+                            type="checkbox"
+                            onChange={(e) => {
+                              if (e.target.checked) {
+                                selectAllQrCodes();
+                              } else {
+                                deselectAllQrCodes();
+                              }
+                            }}
+                            style={{ cursor: "pointer" }}
+                          />
+                        </th>
                         <th>ID</th>
                         <th>QR Code</th>
                         <th>Dealer ID</th>
@@ -413,6 +498,14 @@ function QRCodeList() {
                     <tbody>
                       {qrCodes.map((qr) => (
                         <tr key={qr.id}>
+                          <td style={{ width: "40px", textAlign: "center" }}>
+                            <input
+                              type="checkbox"
+                              checked={selectedQrCodes.includes(qr.id)}
+                              onChange={() => toggleQrSelection(qr.id)}
+                              style={{ cursor: "pointer" }}
+                            />
+                          </td>
                           <td>{qr.id ?? "-"}</td>
                           <td style={{ fontSize: "0.85rem", fontFamily: "monospace" }}>
                             {qr.qr_code_value}
