@@ -228,6 +228,15 @@ function Login() {
                 </div>
               </div>
 
+              <input
+                id="scan-camera-input"
+                type="file"
+                accept="image/*"
+                capture="environment"
+                style={{ position: 'absolute', left: '-9999px', width: '1px', height: '1px', opacity: 0 }}
+                onChange={handleCameraCapture}
+              />
+
               <div className="link-row">
                 <button className="link-btn" type="button" onClick={() => navigate("/reset")}>Forgot Password?</button>
                 <button className="link-btn" type="button" onClick={handleScan}>Vehicle Scanner</button>
