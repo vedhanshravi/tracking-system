@@ -548,7 +548,20 @@ router.post("/assign-to-dealer", verifyToken, verifyAdmin, async (req, res) => {
 // 3. Get QR Codes List with Filters
 router.get("/list", verifyToken, verifyAdmin, async (req, res) => {
   try {
-    const { dealerId, activatorId, status, activatedDateFrom, activatedDateTo, page = 1, pageSize = 20 } = req.query;
+    const {
+      dealerId,
+      activatorId,
+      status,
+      activatedDateFrom,
+      activatedDateTo,
+      activated_date_from,
+      activated_date_to,
+      page = 1,
+      pageSize = 20,
+    } = req.query;
+
+    const startDate = activatedDateFrom || activated_date_from;
+    const endDate = activatedDateTo || activated_date_to;
 
     const offset = (page - 1) * pageSize;
     const conditions = [];
@@ -570,14 +583,16 @@ router.get("/list", verifyToken, verifyAdmin, async (req, res) => {
       values.push(status);
     }
 
-    if (activatedDateFrom) {
+    if (startDate) {
+      const normalizedStart = `${startDate}T00:00:00.000`;
       conditions.push(`activated_date >= $${paramCount++}`);
-      values.push(activatedDateFrom);
+      values.push(normalizedStart);
     }
 
-    if (activatedDateTo) {
+    if (endDate) {
+      const normalizedEnd = new Date(`${endDate}T23:59:59.999`);
       conditions.push(`activated_date <= $${paramCount++}`);
-      values.push(activatedDateTo);
+      values.push(normalizedEnd.toISOString());
     }
 
     const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";

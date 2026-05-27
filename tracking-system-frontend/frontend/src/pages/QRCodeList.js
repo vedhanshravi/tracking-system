@@ -314,7 +314,7 @@ function QRCodeList() {
                 </div>
 
                 <div className="form-group">
-                  <label className="form-label">From Date</label>
+                  <label className="form-label">Activated Date From</label>
                   <input
                     type="date"
                     className="input-field"
@@ -324,7 +324,7 @@ function QRCodeList() {
                 </div>
 
                 <div className="form-group">
-                  <label className="form-label">To Date</label>
+                  <label className="form-label">Activated Date To</label>
                   <input
                     type="date"
                     className="input-field"
