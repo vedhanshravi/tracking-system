@@ -75,6 +75,8 @@ async function ensureSubscriptionTable() {
       tier INTEGER NOT NULL DEFAULT 1,
       max_vehicles INTEGER NOT NULL DEFAULT 2,
       price INTEGER NOT NULL DEFAULT 0,
+      description TEXT,
+      is_active BOOLEAN NOT NULL DEFAULT true,
       created_at TIMESTAMP DEFAULT NOW()
     )
   `);
@@ -82,11 +84,17 @@ async function ensureSubscriptionTable() {
     ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS price INTEGER NOT NULL DEFAULT 0
   `);
   await pool.query(`
-    INSERT INTO subscriptions (name, tier, max_vehicles, price)
+    ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS description TEXT
+  `);
+  await pool.query(`
+    ALTER TABLE subscriptions ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT true
+  `);
+  await pool.query(`
+    INSERT INTO subscriptions (name, tier, max_vehicles, price, description, is_active)
     VALUES
-      ('Gold', 1, 2, 199),
-      ('Platinum', 2, 5, 299),
-      ('Diamond', 3, 10, 499)
+      ('Gold', 1, 2, 199, 'Best for personal vehicle tracking and essential support.', true),
+      ('Platinum', 2, 5, 299, 'Ideal for multiple vehicles with extended support.', true),
+      ('Diamond', 3, 10, 499, 'Premium access for fleets and advanced needs.', true)
     ON CONFLICT (name) DO NOTHING
   `);
   await pool.query(`
@@ -96,7 +104,14 @@ async function ensureSubscriptionTable() {
       WHEN name = 'Platinum' THEN 299
       WHEN name = 'Diamond' THEN 499
       ELSE price
-    END
+    END,
+    description = COALESCE(description, CASE
+      WHEN name = 'Gold' THEN 'Best for personal vehicle tracking and essential support.'
+      WHEN name = 'Platinum' THEN 'Ideal for multiple vehicles with extended support.'
+      WHEN name = 'Diamond' THEN 'Premium access for fleets and advanced needs.'
+      ELSE description
+    END),
+    is_active = COALESCE(is_active, true)
     WHERE name IN ('Gold', 'Platinum', 'Diamond')
   `);
   subscriptionTableReady = true;
@@ -462,7 +477,10 @@ exports.getSubscriptions = async (req, res) => {
   try {
     await ensureSubscriptionTable();
     const result = await pool.query(
-      "SELECT id, name, tier, max_vehicles, price FROM subscriptions ORDER BY tier ASC"
+      `SELECT id, name, tier, max_vehicles, price, description, is_active
+       FROM subscriptions
+       WHERE is_active = true
+       ORDER BY tier ASC, id ASC`
     );
     res.json(result.rows);
   } catch (err) {

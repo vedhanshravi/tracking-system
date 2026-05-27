@@ -1048,9 +1048,7 @@ function Register() {
           <div className="register-section register-section-divider">
             <h3 className="register-section-title">Account Credentials</h3>
             <div className="register-form-grid">
-              <div className="register-form-group full-width">
-                <label className="register-form-label">New Password *</label>
-                <div className="register-password-container">
+              <div className="register-form-group">
                 <label className="register-form-label">New Password *</label>
                 <div className="register-password-container">
                   <input
@@ -1481,10 +1479,24 @@ function Register() {
               <p><strong>Plan details</strong></p>
               <p>Pick the plan that fits your usage. Your subscription will determine verification and vehicle support access.</p>
             </div>
-            <div className="register-plan-summary">
-              <div className="register-plan-item">Gold - ₹199</div>
-              <div className="register-plan-item">Platinum - ₹299</div>
-              <div className="register-plan-item">Diamond - ₹499</div>
+            <div className="register-plan-summary" style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
+              {subscriptions.length > 0 ? (
+                subscriptions.map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    className={`register-plan-item ${subscriptionId === String(sub.id) ? "active" : ""}`}
+                    onClick={() => setSubscriptionId(String(sub.id))}
+                    style={{ textAlign: "left", cursor: "pointer", border: subscriptionId === String(sub.id) ? "1px solid #34d399" : "1px solid rgba(255,255,255,0.08)" }}
+                  >
+                    <div style={{ fontWeight: 700, fontSize: "1rem", marginBottom: 4 }}>{sub.name}</div>
+                    <div style={{ color: "#a8f0dd", fontSize: "0.95rem", marginBottom: 6 }}>₹{sub.price}</div>
+                    <div style={{ color: "#cbd5e1", fontSize: "0.9rem" }}>{sub.description || "No description available."}</div>
+                  </button>
+                ))
+              ) : (
+                <div className="register-plan-item">No active subscription plans are available right now.</div>
+              )}
             </div>
           </div>
         )}
