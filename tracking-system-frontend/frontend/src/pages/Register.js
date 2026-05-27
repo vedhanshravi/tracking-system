@@ -935,24 +935,6 @@ function Register() {
                   {phoneError && <p style={{ color: '#ef4444', fontSize: '0.875rem', marginTop: '4px' }}>{phoneError}</p>}
                 </div>
                 <div className="register-form-group">
-                  <label className="register-form-label">Email ID <span style={{ color: '#888', fontWeight: 'normal' }}>(optional)</span></label>
-                  <input
-                    className={getInputClass(step1Submitted && (email && !validateEmail(email)))}
-                    placeholder="Email address (optional)"
-                    value={email}
-                    onChange={(e) => {
-                      setEmail(e.target.value);
-                      if (e.target.value && !validateEmail(e.target.value)) {
-                        setEmailError("Please enter a valid email format (e.g., name@example.com).");
-                      } else {
-                        setEmailError("");
-                      }
-                    }}
-                  />
-                  {emailError && <p style={{ color: '#ef4444', fontSize: '0.875rem', marginTop: '4px' }}>{emailError}</p>}
-                  <p style={{ color: '#888', fontSize: '0.85rem', marginTop: '2px' }}>You may leave this blank.</p>
-                </div>
-                <div className="register-form-group">
                   <label className="register-form-label">Alternate Phone</label>
                   <div className="phone-input-wrapper">
                     <span className="phone-prefix">+91</span>
@@ -1066,23 +1048,6 @@ function Register() {
           <div className="register-section register-section-divider">
             <h3 className="register-section-title">Account Credentials</h3>
             <div className="register-form-grid">
-              <div className="register-form-group full-width">
-                <label className="register-form-label">Email ID <span style={{ color: '#888', fontWeight: 'normal' }}>(optional)</span></label>
-                <input
-                  className={getInputClass(step1Submitted && (email && !validateEmail(email)))}
-                  placeholder="Email address (optional)"
-                  value={email}
-                  onChange={(e) => {
-                    setEmail(e.target.value);
-                    if (e.target.value && !validateEmail(e.target.value)) {
-                      setEmailError("Please enter a valid email format (e.g., name@example.com).");
-                    } else {
-                      setEmailError("");
-                    }
-                  }}
-                />
-                {emailError && <p style={{ color: '#ef4444', fontSize: '0.875rem', marginTop: '4px' }}>{emailError}</p>}
-              </div>
               <div className="register-form-group">
                 <label className="register-form-label">New Password *</label>
                 <div className="register-password-container">
@@ -1433,6 +1398,18 @@ function Register() {
                   <p className="register-help-text" style={{ marginTop: 8 }}>
                     Optional: leave these blank to use the logged-in user as the activator.
                   </p>
+                  <div style={{
+                    marginTop: 10,
+                    padding: "10px 12px",
+                    borderRadius: 10,
+                    background: "rgba(249, 115, 22, 0.12)",
+                    border: "1px solid rgba(249, 115, 22, 0.24)",
+                    color: "#ffd5b0",
+                    fontSize: "0.875rem",
+                    lineHeight: 1.5,
+                  }}>
+                    Note: If you do not have a QR Code, please raise a help ticket to request one.
+                  </div>
 
                   {qrValidationMessage && (
                     <p style={{
@@ -1502,10 +1479,24 @@ function Register() {
               <p><strong>Plan details</strong></p>
               <p>Pick the plan that fits your usage. Your subscription will determine verification and vehicle support access.</p>
             </div>
-            <div className="register-plan-summary">
-              <div className="register-plan-item">Gold - ₹199</div>
-              <div className="register-plan-item">Platinum - ₹299</div>
-              <div className="register-plan-item">Diamond - ₹499</div>
+            <div className="register-plan-summary" style={{ display: "grid", gap: 12, gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))" }}>
+              {subscriptions.length > 0 ? (
+                subscriptions.map((sub) => (
+                  <button
+                    key={sub.id}
+                    type="button"
+                    className={`register-plan-item ${subscriptionId === String(sub.id) ? "active" : ""}`}
+                    onClick={() => setSubscriptionId(String(sub.id))}
+                    style={{ textAlign: "left", cursor: "pointer", border: subscriptionId === String(sub.id) ? "1px solid #34d399" : "1px solid rgba(255,255,255,0.08)" }}
+                  >
+                    <div style={{ fontWeight: 700, fontSize: "1rem", marginBottom: 4 }}>{sub.name}</div>
+                    <div style={{ color: "#a8f0dd", fontSize: "0.95rem", marginBottom: 6 }}>₹{sub.price}</div>
+                    <div style={{ color: "#cbd5e1", fontSize: "0.9rem" }}>{sub.description || "No description available."}</div>
+                  </button>
+                ))
+              ) : (
+                <div className="register-plan-item">No active subscription plans are available right now.</div>
+              )}
             </div>
           </div>
         )}
