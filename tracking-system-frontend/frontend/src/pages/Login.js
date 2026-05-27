@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { Html5Qrcode } from "html5-qrcode";
 import carLogo from "../trackpro-car.svg";
 
 
@@ -9,6 +10,9 @@ function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [showErrorModal, setShowErrorModal] = useState(false);
+  const [scanResult, setScanResult] = useState("");
+  const [scanError, setScanError] = useState("");
+  const [isScannerLoading, setIsScannerLoading] = useState(false);
   const navigate = useNavigate();
 
   const validateMobile = (mobile) => {
@@ -111,12 +115,33 @@ function Login() {
     navigate("/scanner");
   };
 
-  const handleCameraCapture = (e) => {
-    // On mobile after the user captures an image via the camera, fall back to the
-    // scanner page so they can use Google Lens / QR lookup to parse the image.
-    // This preserves the existing functionality path without adding a decoder.
-    if (e.target.files && e.target.files[0]) {
-      navigate("/scanner");
+  const handleCameraCapture = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    setScanResult("");
+    setScanError("");
+
+    if (!file) return;
+
+    try {
+      setIsScannerLoading(true);
+      const qrDecoder = new Html5Qrcode("login-qr-scanner-region");
+      const decodedText = await qrDecoder.scanFile(file, false);
+      await qrDecoder.clear();
+
+      const trimmedText = decodedText?.trim();
+      if (!trimmedText) {
+        throw new Error("No QR code found in the captured image.");
+      }
+
+      setScanResult(trimmedText);
+      setScanError("");
+    } catch (err) {
+      console.error("Login QR scan failed", err);
+      setScanError("Unable to read QR code from camera. Please try again.");
+      setScanResult("");
+    } finally {
+      setIsScannerLoading(false);
     }
   };
 
@@ -239,8 +264,21 @@ function Login() {
 
               <div className="link-row">
                 <button className="link-btn" type="button" onClick={() => navigate("/reset")}>Forgot Password?</button>
-                <button className="link-btn" type="button" onClick={handleScan}>Vehicle Scanner</button>
+                <button className="link-btn" type="button" onClick={handleScan} disabled={isScannerLoading}>
+                  {isScannerLoading ? "Scanning..." : "Vehicle Scanner"}
+                </button>
               </div>
+
+              {scanResult && (
+                <p style={{ color: '#0f9d58', marginTop: 10, wordBreak: 'break-word' }}>
+                  QR scanned successfully: {scanResult}
+                </p>
+              )}
+              {scanError && (
+                <p style={{ color: '#d32f2f', marginTop: 10 }}>
+                  {scanError}
+                </p>
+              )}
 
               <div className="form-actions">
                 <button className="primary-btn" type="submit">Sign In</button>
@@ -274,14 +312,8 @@ function Login() {
           </div>
         </div>
       )}
-      <input
-        id="scan-camera-input"
-        type="file"
-        accept="image/*"
-        capture="environment"
-        style={{ display: "none" }}
-        onChange={handleCameraCapture}
-      />
+
+      <div id="login-qr-scanner-region" style={{ position: 'absolute', left: '-9999px', width: '1px', height: '1px', overflow: 'hidden' }} />
     </div>
   );
 }
