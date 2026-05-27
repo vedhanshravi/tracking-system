@@ -30,11 +30,9 @@ function Login() {
   const [scanResult, setScanResult] = useState("");
   const [scanError, setScanError] = useState("");
   const [scanUrl, setScanUrl] = useState("");
-  const [isScannerLoading, setIsScannerLoading] = useState(false);
   const [showScannerModal, setShowScannerModal] = useState(false);
-  const [modalScanResult, setModalScanResult] = useState("");
-  const [modalScanUrl, setModalScanUrl] = useState("");
-  const html5QrRef = useRef(null);
+  const [isScannerLoading, setIsScannerLoading] = useState(false);
+  const scannerRef = useRef(null);
   const navigate = useNavigate();
 
   const validateMobile = (mobile) => {
@@ -122,62 +120,31 @@ function Login() {
   };
 
   const handleScan = () => {
-    // Mobile → open native camera directly via hidden file-input with capture=environment.
-    // Desktop → keep existing behaviour (navigate to the scanner landing page).
     const isMobile =
       typeof navigator !== "undefined" &&
       (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) ||
         (window.matchMedia && window.matchMedia("(pointer: coarse)").matches && window.innerWidth <= 900));
 
     if (isMobile) {
+      setScanError("");
+      setScanResult("");
+      setScanUrl("");
       setShowScannerModal(true);
       return;
     }
     navigate("/scanner");
   };
 
-  const handleCameraCapture = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    setScanResult("");
-    setScanError("");
-    setScanUrl("");
-
-    if (!file) return;
-
-    try {
-      setIsScannerLoading(true);
-      const qrDecoder = new Html5Qrcode("login-qr-scanner-region");
-      const decodedText = await qrDecoder.scanFile(file, false);
-      await qrDecoder.clear();
-
-      const trimmedText = decodedText?.trim();
-      if (!trimmedText) {
-        throw new Error("No QR code found in the captured image.");
-      }
-
-      setScanResult(trimmedText);
-      setScanUrl(normalizeScannedUrl(trimmedText));
-      setScanError("");
-    } catch (err) {
-      console.error("Login QR scan failed", err);
-      setScanError("Unable to read QR code from camera. Please try again.");
-      setScanResult("");
-    } finally {
-      setIsScannerLoading(false);
-    }
-  };
-
-  const startModalScanner = useCallback(async () => {
+  const startScanner = useCallback(async () => {
     try {
       setIsScannerLoading(true);
       const qrRegionId = "login-qr-scanner-region";
-      if (html5QrRef.current) {
-        await html5QrRef.current.clear();
-        html5QrRef.current = null;
+      if (scannerRef.current) {
+        await scannerRef.current.clear();
+        scannerRef.current = null;
       }
       const html5Qr = new Html5Qrcode(qrRegionId);
-      html5QrRef.current = html5Qr;
+      scannerRef.current = html5Qr;
 
       const config = { fps: 10, qrbox: { width: 250, height: 250 } };
 
@@ -187,48 +154,67 @@ function Login() {
         (decodedText) => {
           const trimmed = decodedText?.trim();
           if (!trimmed) return;
-          setModalScanResult(trimmed);
-          setModalScanUrl(normalizeScannedUrl(trimmed));
+          setScanResult(trimmed);
+          setScanUrl(normalizeScannedUrl(trimmed));
+          setScanError("");
         },
         (error) => {
-          // throttled decode errors — ignore or set ephemeral message
+          // ignore decode errors while scanning
         }
       );
     } catch (err) {
-      console.error("Modal scanner start failed", err);
-      setScanError("Unable to start camera scanner. Please use the Vehicle Scanner again or try the manual scanner.");
+      console.error("Live scanner start failed", err);
+      setScanError("Unable to open camera scanner. Please try again.");
       setShowScannerModal(false);
     } finally {
       setIsScannerLoading(false);
     }
   }, []);
 
-  const stopModalScanner = useCallback(async () => {
+  const stopScanner = useCallback(async () => {
     try {
-      if (html5QrRef.current) {
-        await html5QrRef.current.stop();
-        await html5QrRef.current.clear();
-        html5QrRef.current = null;
+      if (scannerRef.current) {
+        await scannerRef.current.stop();
+        await scannerRef.current.clear();
+        scannerRef.current = null;
       }
     } catch (err) {
-      console.warn("Error stopping modal scanner", err);
+      console.warn("Error stopping camera scanner", err);
     }
-    setModalScanResult("");
-    setModalScanUrl("");
     setShowScannerModal(false);
+    setScanResult("");
+    setScanUrl("");
   }, []);
+
+  const openScannedLink = () => {
+    if (!scanUrl) return;
+    window.open(scanUrl, "_blank", "noopener,noreferrer");
+    stopScanner();
+  };
 
   useEffect(() => {
     if (showScannerModal) {
-      startModalScanner();
+      startScanner();
     } else {
-      // ensure scanner stopped when modal hidden
-      if (html5QrRef.current) stopModalScanner();
+      stopScanner();
     }
+
     return () => {
-      if (html5QrRef.current) stopModalScanner();
+      stopScanner();
     };
-  }, [showScannerModal, startModalScanner, stopModalScanner]);
+  }, [showScannerModal, startScanner, stopScanner]);
+
+  const closeScanOverlay = () => {
+    setShowScanOverlay(false);
+    setScanResult("");
+    setScanUrl("");
+  };
+
+  const openScannedLink = () => {
+    if (!scanUrl) return;
+    window.open(scanUrl, "_blank", "noopener,noreferrer");
+    closeScanOverlay();
+  };
 
   return (
     <div className="page-container login-page">
@@ -338,15 +324,6 @@ function Login() {
                 </div>
               </div>
 
-              <input
-                id="scan-camera-input"
-                type="file"
-                accept="image/*"
-                capture="environment"
-                style={{ position: 'absolute', left: '-9999px', width: '1px', height: '1px', opacity: 0 }}
-                onChange={handleCameraCapture}
-              />
-
               <div className="link-row">
                 <button className="link-btn" type="button" onClick={() => navigate("/reset")}>Forgot Password?</button>
                 <button className="link-btn" type="button" onClick={handleScan} disabled={isScannerLoading}>
@@ -373,32 +350,26 @@ function Login() {
         {showScannerModal && (
           <div className="scanner-modal-overlay">
             <div className="scanner-modal-content">
-              <div id="login-qr-scanner-region" style={{ width: '100%', height: '100%', display: 'block' }} />
-              {modalScanResult && (
-                <div className="scanner-result-overlay">
-                  {modalScanUrl ? (
-                    <a
-                      className="scanner-result-link"
-                      href={modalScanUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={() => {
-                        // stop scanner when user taps the link so camera releases
-                        try {
-                          stopModalScanner();
-                        } catch (err) {
-                          console.warn('stop on click failed', err);
-                        }
-                      }}
-                    >
-                      <div className="scanner-result-text">{modalScanResult}</div>
-                    </a>
-                  ) : (
-                    <div className="scanner-result-text">{modalScanResult}</div>
-                  )}
-                </div>
-              )}
-              <button className="scanner-close-btn" type="button" onClick={() => stopModalScanner()}>Close</button>
+              <div id="login-qr-scanner-region" style={{ width: '100%', height: '100%', position: 'relative' }} />
+              <div className="scanner-result-overlay" style={{ position: 'absolute', bottom: 24, left: 24, right: 24 }}>
+                {scanUrl ? (
+                  <a
+                    className="scanner-result-link"
+                    href={scanUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(event) => {
+                      event.preventDefault();
+                      openScannedLink();
+                    }}
+                  >
+                    <div className="scanner-result-text">{scanResult}</div>
+                  </a>
+                ) : (
+                  <div className="scanner-result-text">{scanResult || "Point your camera at a QR code"}</div>
+                )}
+              </div>
+              <button className="scanner-close-btn" type="button" onClick={() => setShowScannerModal(false)}>Close</button>
             </div>
           </div>
         )}
@@ -424,10 +395,7 @@ function Login() {
           </div>
         </div>
       )}
-
-      
     </div>
-  );
 }
 
 export default Login;
