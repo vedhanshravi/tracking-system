@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Html5QrcodeScanner } from "html5-qrcode";
+import { Html5Qrcode, Html5QrcodeScanner } from "html5-qrcode";
 import './Register.css';
 import carLogo from "../trackpro-car.svg";
 
@@ -91,6 +91,7 @@ function Register() {
   const [isScannerActive, setIsScannerActive] = useState(false);
   const [showQrInfo, setShowQrInfo] = useState(false);
   const scannerRef = useRef(null);
+  const cameraInputRef = useRef(null);
   const qrInfoRef = useRef(null);
   const navigate = useNavigate();
 
@@ -167,6 +168,34 @@ function Register() {
     }
   };
 
+  const isMobileDevice = () => {
+    return (
+      typeof navigator !== "undefined" &&
+      (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) ||
+        (window.matchMedia && window.matchMedia("(pointer: coarse)").matches && window.innerWidth <= 900))
+    );
+  };
+
+  const handleQrCameraCapture = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+
+    try {
+      if (scannerRef.current) {
+        stopScanner();
+      }
+
+      const qrDecoder = new Html5Qrcode("qr-scanner-region");
+      const decodedText = await qrDecoder.scanFile(file, false);
+      await validateQRCode(decodedText);
+      await qrDecoder.clear();
+    } catch (err) {
+      console.error("Failed to scan QR image from camera", err);
+      showError("Camera Scan Error", "Unable to read QR code from camera. Please try again.");
+    }
+  };
+
   const handleScanSuccess = async (decodedText) => {
     const nextValue = decodedText?.trim();
     if (!nextValue) {
@@ -184,6 +213,13 @@ function Register() {
 
   const startScanner = () => {
     if (isScannerActive) {
+      return;
+    }
+
+    if (isMobileDevice()) {
+      if (cameraInputRef.current) {
+        cameraInputRef.current.click();
+      }
       return;
     }
 
@@ -1318,40 +1354,33 @@ function Register() {
 
                   {qrTaggingMethod === "value" && (
                     <div className="register-form-group">
+                      <input
+                        ref={cameraInputRef}
+                        id="register-tag-qr-camera-input"
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        style={{ position: 'absolute', left: '-9999px', width: '1px', height: '1px', opacity: 0 }}
+                        onChange={handleQrCameraCapture}
+                      />
                       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                         <button
                           type="button"
+                          className="primary-btn"
                           onClick={startScanner}
                           disabled={isScannerActive}
                           style={{
                             padding: "8px 14px",
                             borderRadius: 6,
-                            border: "1px solid rgba(56, 224, 178, 0.3)",
-                            background: isScannerActive ? "rgba(56, 224, 178, 0.08)" : "rgba(56, 224, 178, 0.12)",
-                            color: "#38e0b2",
+                            minWidth: 160,
+                            background: isScannerActive ? "rgba(56, 224, 178, 0.12)" : "rgba(56, 224, 178, 0.18)",
+                            color: "#0f172a",
                             cursor: isScannerActive ? "not-allowed" : "pointer",
                             fontSize: "0.875rem",
-                            fontWeight: 500,
+                            fontWeight: 600,
                           }}
                         >
-                          {isScannerActive ? "Camera Running" : "Start Camera Scan"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={stopScanner}
-                          disabled={!isScannerActive}
-                          style={{
-                            padding: "8px 14px",
-                            borderRadius: 6,
-                            border: "1px solid rgba(255, 107, 122, 0.35)",
-                            background: "transparent",
-                            color: "#ff6b7a",
-                            cursor: !isScannerActive ? "not-allowed" : "pointer",
-                            fontSize: "0.875rem",
-                            fontWeight: 500,
-                          }}
-                        >
-                          Stop Camera
+                          {isScannerActive ? "Scanning..." : "Scan QR Code"}
                         </button>
                       </div>
                       <div
