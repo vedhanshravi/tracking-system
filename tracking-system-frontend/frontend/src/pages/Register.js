@@ -1400,6 +1400,18 @@ function Register() {
                   <p className="register-help-text" style={{ marginTop: 8 }}>
                     Optional: leave these blank to use the logged-in user as the activator.
                   </p>
+                  <div style={{
+                    marginTop: 10,
+                    padding: "10px 12px",
+                    borderRadius: 10,
+                    background: "rgba(249, 115, 22, 0.12)",
+                    border: "1px solid rgba(249, 115, 22, 0.24)",
+                    color: "#ffd5b0",
+                    fontSize: "0.875rem",
+                    lineHeight: 1.5,
+                  }}>
+                    Note: If you do not have a QR Code, please raise a help ticket to request one.
+                  </div>
 
                   {qrValidationMessage && (
                     <p style={{
