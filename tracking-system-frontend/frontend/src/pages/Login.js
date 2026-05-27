@@ -376,22 +376,25 @@ function Login() {
               <div id="login-qr-scanner-region" style={{ width: '100%', height: '100%', display: 'block' }} />
               {modalScanResult && (
                 <div className="scanner-result-overlay">
-                  <div className="scanner-result-text">{modalScanResult}</div>
                   {modalScanUrl ? (
-                    <button
-                      type="button"
-                      className="primary-btn"
+                    <a
+                      className="scanner-result-link"
+                      href={modalScanUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
                       onClick={() => {
-                        stopModalScanner().then(() => {
-                          if (modalScanUrl.startsWith('/')) navigate(modalScanUrl);
-                          else window.location.href = modalScanUrl;
-                        });
+                        // stop scanner when user taps the link so camera releases
+                        try {
+                          stopModalScanner();
+                        } catch (err) {
+                          console.warn('stop on click failed', err);
+                        }
                       }}
                     >
-                      Open scanned link
-                    </button>
+                      <div className="scanner-result-text">{modalScanResult}</div>
+                    </a>
                   ) : (
-                    <button type="button" className="secondary-btn" onClick={() => stopModalScanner()}>Close</button>
+                    <div className="scanner-result-text">{modalScanResult}</div>
                   )}
                 </div>
               )}
