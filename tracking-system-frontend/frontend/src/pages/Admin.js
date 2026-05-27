@@ -231,7 +231,7 @@ function Admin() {
             <div className={`dashboard-profile-dropdown ${showAccountMenu ? "open" : ""}`}>
               <p className="badge">Executive</p>
               <p style={{ margin: "14px 0 4px", fontWeight: 700 }}>{user ? `${user.first_name || ""} ${user.last_name || ""}`.trim() : "Admin"}</p>
-              <p style={{ margin: "0 0 12px", color: "#94a3b8" }}>{user?.email || "No email"}</p>
+              <p style={{ margin: "0 0 12px", color: "#94a3b8" }}>{user?.phone || "No mobile number"}</p>
               <div style={{ display: "grid", gap: "10px", marginBottom: "16px" }}>
                 <div><strong>Role:</strong> {user?.role || "Admin"}</div>
                 <div><strong>Status:</strong> Active</div>

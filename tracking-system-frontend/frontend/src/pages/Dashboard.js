@@ -860,7 +860,7 @@ function Dashboard() {
             <div className={`dashboard-profile-dropdown ${showProfile ? "open" : ""}`}>
               <p className="badge">Account</p>
               <p style={{ margin: "14px 0 4px", fontWeight: 700 }}>{getUserFullName || "User"}</p>
-              <p style={{ margin: "0 0 12px", color: "#94a3b8" }}>{user.email || "No email"}</p>
+              <p style={{ margin: "0 0 12px", color: "#94a3b8" }}>{user.phone || "No mobile number"}</p>
               <button
                 className="secondary-btn"
                 type="button"
@@ -915,7 +915,7 @@ function Dashboard() {
               <div className="profile-summary-card">
                 <p className="badge">Profile overview</p>
                 <h3 className="profile-name">{getUserFullName || "Anonymous User"}</h3>
-                <p className="profile-email">{user.email || "No email available"}</p>
+                <p className="profile-email">{user.phone || "No mobile number available"}</p>
                 <div className="profile-meta">
                   <span className={`pill ${user.subscription_active === false ? "pill-danger" : "pill-success"}`}>
                     {user.subscription_active === false ? "Expired" : "Active"}
