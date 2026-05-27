@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { Html5Qrcode } from "html5-qrcode";
 import carLogo from "../trackpro-car.svg";
@@ -30,10 +30,10 @@ function Login() {
   const [scanResult, setScanResult] = useState("");
   const [scanError, setScanError] = useState("");
   const [scanUrl, setScanUrl] = useState("");
-  const [showScannerModal, setShowScannerModal] = useState(false);
+  const [showScanOverlay, setShowScanOverlay] = useState(false);
   const [isScannerLoading, setIsScannerLoading] = useState(false);
-  const scannerRef = useRef(null);
   const navigate = useNavigate();
+  const cameraInputRef = useRef(null);
 
   const validateMobile = (mobile) => {
     const phoneRegex = /^\d{10}$/;
@@ -129,80 +129,58 @@ function Login() {
       setScanError("");
       setScanResult("");
       setScanUrl("");
-      setShowScannerModal(true);
+      setShowScanOverlay(false);
+      cameraInputRef.current?.click();
       return;
     }
     navigate("/scanner");
   };
 
-  const startScanner = useCallback(async () => {
+  const handleCameraCapture = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    setScanResult("");
+    setScanError("");
+    setScanUrl("");
+    setShowScanOverlay(false);
+
+    if (!file) return;
+
     try {
       setIsScannerLoading(true);
-      const qrRegionId = "login-qr-scanner-region";
-      if (scannerRef.current) {
-        await scannerRef.current.clear();
-        scannerRef.current = null;
+      const qrDecoder = new Html5Qrcode("login-qr-scanner-region");
+      const decodedText = await qrDecoder.scanFile(file, true);
+      await qrDecoder.clear();
+
+      const trimmedText = decodedText?.trim();
+      if (!trimmedText) {
+        throw new Error("No QR code found in the captured image.");
       }
-      const html5Qr = new Html5Qrcode(qrRegionId);
-      scannerRef.current = html5Qr;
 
-      const config = { fps: 10, qrbox: { width: 250, height: 250 } };
-
-      await html5Qr.start(
-        { facingMode: "environment" },
-        config,
-        (decodedText) => {
-          const trimmed = decodedText?.trim();
-          if (!trimmed) return;
-          setScanResult(trimmed);
-          setScanUrl(normalizeScannedUrl(trimmed));
-          setScanError("");
-        },
-        (error) => {
-          // ignore decode errors while scanning
-        }
-      );
+      setScanResult(trimmedText);
+      setScanUrl(normalizeScannedUrl(trimmedText));
+      setShowScanOverlay(true);
+      setScanError("");
     } catch (err) {
-      console.error("Live scanner start failed", err);
-      setScanError("Unable to open camera scanner. Please try again.");
-      setShowScannerModal(false);
+      console.error("Login QR scan failed", err);
+      setScanError("Unable to read QR code from camera capture. Please try again.");
+      setScanResult("");
     } finally {
       setIsScannerLoading(false);
     }
-  }, []);
+  };
 
-  const stopScanner = useCallback(async () => {
-    try {
-      if (scannerRef.current) {
-        await scannerRef.current.stop();
-        await scannerRef.current.clear();
-        scannerRef.current = null;
-      }
-    } catch (err) {
-      console.warn("Error stopping camera scanner", err);
-    }
-    setShowScannerModal(false);
+  const closeScanOverlay = () => {
+    setShowScanOverlay(false);
     setScanResult("");
     setScanUrl("");
-  }, []);
+  };
 
   const openScannedLink = () => {
     if (!scanUrl) return;
     window.open(scanUrl, "_blank", "noopener,noreferrer");
-    stopScanner();
+    closeScanOverlay();
   };
-
-  useEffect(() => {
-    if (showScannerModal) {
-      startScanner();
-    } else {
-      stopScanner();
-    }
-
-    return () => {
-      stopScanner();
-    };
-  }, [showScannerModal, startScanner, stopScanner]);
 
   return (
     <div className="page-container login-page">
@@ -312,6 +290,17 @@ function Login() {
                 </div>
               </div>
 
+              <input
+                id="scan-camera-input"
+                ref={cameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                style={{ position: 'absolute', left: '-9999px', width: '1px', height: '1px', opacity: 0 }}
+                onChange={handleCameraCapture}
+              />
+              <div id="login-qr-scanner-region" style={{ display: 'none' }} />
+
               <div className="link-row">
                 <button className="link-btn" type="button" onClick={() => navigate("/reset")}>Forgot Password?</button>
                 <button className="link-btn" type="button" onClick={handleScan} disabled={isScannerLoading}>
@@ -335,10 +324,9 @@ function Login() {
           </div>
         </section>
       </div>
-        {showScannerModal && (
+        {showScanOverlay && (
           <div className="scanner-modal-overlay">
             <div className="scanner-modal-content">
-              <div id="login-qr-scanner-region" style={{ width: '100%', height: '100%', position: 'relative' }} />
               <div className="scanner-result-overlay" style={{ position: 'absolute', bottom: 24, left: 24, right: 24 }}>
                 {scanUrl ? (
                   <a
@@ -354,10 +342,10 @@ function Login() {
                     <div className="scanner-result-text">{scanResult}</div>
                   </a>
                 ) : (
-                  <div className="scanner-result-text">{scanResult || "Point your camera at a QR code"}</div>
+                  <div className="scanner-result-text">{scanResult || "Scanned QR data will appear here."}</div>
                 )}
               </div>
-              <button className="scanner-close-btn" type="button" onClick={() => setShowScannerModal(false)}>Close</button>
+              <button className="scanner-close-btn" type="button" onClick={closeScanOverlay}>Close</button>
             </div>
           </div>
         )}
