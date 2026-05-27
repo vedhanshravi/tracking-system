@@ -1,7 +1,24 @@
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { Html5Qrcode } from "html5-qrcode";
 import carLogo from "../trackpro-car.svg";
+
+const normalizeScannedUrl = (value) => {
+  if (!value) return "";
+
+  try {
+    const url = new URL(value);
+    return url.href;
+  } catch {
+    if (value.startsWith("/")) {
+      return value;
+    }
+    if (/^[\w-]+(\.[\w-]+)+([\/\\?#].*)?$/.test(value)) {
+      return `https://${value}`;
+    }
+    return "";
+  }
+};
 
 
 function Login() {
@@ -151,7 +168,7 @@ function Login() {
     }
   };
 
-  const startModalScanner = async () => {
+  const startModalScanner = useCallback(async () => {
     try {
       setIsScannerLoading(true);
       const qrRegionId = "login-qr-scanner-region";
@@ -184,9 +201,9 @@ function Login() {
     } finally {
       setIsScannerLoading(false);
     }
-  };
+  }, []);
 
-  const stopModalScanner = async () => {
+  const stopModalScanner = useCallback(async () => {
     try {
       if (html5QrRef.current) {
         await html5QrRef.current.stop();
@@ -199,24 +216,7 @@ function Login() {
     setModalScanResult("");
     setModalScanUrl("");
     setShowScannerModal(false);
-  };
-
-  const normalizeScannedUrl = (value) => {
-    if (!value) return "";
-
-    try {
-      const url = new URL(value);
-      return url.href;
-    } catch {
-      if (value.startsWith("/")) {
-        return value;
-      }
-      if (/^[\w-]+(\.[\w-]+)+([\/?#].*)?$/.test(value)) {
-        return `https://${value}`;
-      }
-      return "";
-    }
-  };
+  }, []);
 
   useEffect(() => {
     if (showScannerModal) {
@@ -228,7 +228,7 @@ function Login() {
     return () => {
       if (html5QrRef.current) stopModalScanner();
     };
-  }, [showScannerModal]);
+  }, [showScannerModal, startModalScanner, stopModalScanner]);
 
   return (
     <div className="page-container login-page">
