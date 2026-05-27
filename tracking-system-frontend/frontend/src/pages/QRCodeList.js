@@ -19,6 +19,9 @@ function QRCodeList() {
   });
   const [summary, setSummary] = useState([]);
   const [activeView, setActiveView] = useState("list"); // list or summary
+  const [summaryFilters, setSummaryFilters] = useState({
+    dealerId: "",
+  });
 
   const fetchQRCodes = useCallback(async () => {
     setLoading(true);
@@ -57,14 +60,19 @@ function QRCodeList() {
 
   const fetchSummary = useCallback(async () => {
     try {
-      const response = await fetch(
-        `${process.env.REACT_APP_API_URL}/qr-codes/summary/dealer-inventory`,
-        {
-          headers: {
-            Authorization: `Bearer ${localStorage.getItem("token")}`,
-          },
-        }
+      const params = new URLSearchParams(
+        Object.fromEntries(Object.entries(summaryFilters).filter(([, v]) => v))
       );
+      const queryString = params.toString();
+      const url = `${process.env.REACT_APP_API_URL}/qr-codes/summary/dealer-inventory${
+        queryString ? `?${queryString}` : ""
+      }`;
+
+      const response = await fetch(url, {
+        headers: {
+          Authorization: `Bearer ${localStorage.getItem("token")}`,
+        },
+      });
 
       const data = await response.json();
       if (response.ok) {
@@ -73,7 +81,7 @@ function QRCodeList() {
     } catch (err) {
       console.error(err);
     }
-  }, []);
+  }, [summaryFilters]);
 
   useEffect(() => {
     fetchQRCodes();
@@ -101,6 +109,19 @@ function QRCodeList() {
       activatedDateTo: "",
     });
     setPagination({ ...pagination, page: 1 });
+  };
+
+  const handleSummaryFilterChange = (key, value) => {
+    setSummaryFilters({
+      ...summaryFilters,
+      [key]: value,
+    });
+  };
+
+  const resetSummaryFilters = () => {
+    setSummaryFilters({
+      dealerId: "",
+    });
   };
 
   const getAuthHeaders = () => ({
@@ -480,17 +501,54 @@ function QRCodeList() {
         )}
 
         {activeView === "summary" && (
-          <div className="table-card">
-            <table>
-              <thead>
-                <tr>
-                  <th>Dealer ID</th>
-                  <th>Total QR Codes</th>
-                  <th>Available</th>
-                  <th>Activated</th>
-                  <th>Subscription Breakdown</th>
-                </tr>
-              </thead>
+          <>
+            {/* Summary Filters */}
+            <div style={{
+              background: "rgba(56, 224, 178, 0.05)",
+              padding: 16,
+              borderRadius: 12,
+              marginBottom: 20,
+              border: "1px solid rgba(56, 224, 178, 0.1)",
+            }}>
+              <div style={{
+                display: "grid",
+                gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+                gap: 12,
+              }}>
+                <div className="form-group">
+                  <label className="form-label">Dealer ID</label>
+                  <input
+                    type="text"
+                    className="input-field"
+                    value={summaryFilters.dealerId}
+                    onChange={(e) => handleSummaryFilterChange("dealerId", e.target.value)}
+                    placeholder="Filter by dealer ID"
+                  />
+                </div>
+
+                <div style={{ display: "flex", alignItems: "flex-end" }}>
+                  <button
+                    className="secondary-btn"
+                    onClick={resetSummaryFilters}
+                    style={{ width: "100%" }}
+                  >
+                    Clear Filters
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="table-card">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Dealer ID</th>
+                    <th>Total QR Codes</th>
+                    <th>Available</th>
+                    <th>Activated</th>
+                    <th>Subscription Breakdown</th>
+                  </tr>
+                </thead>
               <tbody>
                 {summary.length === 0 ? (
                   <tr>
@@ -511,7 +569,8 @@ function QRCodeList() {
                 )}
               </tbody>
             </table>
-          </div>
+            </div>
+          </>
         )}
       </div>
     </div>

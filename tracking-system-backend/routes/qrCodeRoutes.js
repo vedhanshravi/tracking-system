@@ -887,8 +887,11 @@ router.get("/:qrCodeId/image", verifyToken, verifyAdmin, async (req, res) => {
 // 8. Get QR Code Inventory Summary (Dealer-wise)
 router.get("/summary/dealer-inventory", verifyToken, verifyAdmin, async (req, res) => {
   try {
-    const result = await pool.query(
-      `WITH dealer_stats AS (
+    const { dealerId } = req.query;
+    const whereClause = dealerId ? `WHERE ds.dealer_id = $1` : "";
+    const queryParams = dealerId ? [dealerId] : [];
+
+    const query = `WITH dealer_stats AS (
          SELECT
            dealer_id,
            COUNT(*) AS total_qr_codes,
@@ -917,9 +920,11 @@ router.get("/summary/dealer-inventory", verifyToken, verifyAdmin, async (req, re
          STRING_AGG(sb.subscription_breakdown, ', ' ORDER BY sb.subscription_name) AS subscription_breakdown
        FROM dealer_stats ds
        LEFT JOIN subscription_breakdown sb ON ds.dealer_id = sb.dealer_id
+       ${whereClause}
        GROUP BY ds.dealer_id, ds.total_qr_codes, ds.available, ds.activated
-       ORDER BY ds.total_qr_codes DESC`
-    );
+       ORDER BY ds.total_qr_codes DESC`;
+
+    const result = await pool.query(query, queryParams);
 
     res.json({
       summary: result.rows,
