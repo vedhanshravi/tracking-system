@@ -1067,23 +1067,8 @@ function Register() {
             <h3 className="register-section-title">Account Credentials</h3>
             <div className="register-form-grid">
               <div className="register-form-group full-width">
-                <label className="register-form-label">Email ID <span style={{ color: '#888', fontWeight: 'normal' }}>(optional)</span></label>
-                <input
-                  className={getInputClass(step1Submitted && (email && !validateEmail(email)))}
-                  placeholder="Email address (optional)"
-                  value={email}
-                  onChange={(e) => {
-                    setEmail(e.target.value);
-                    if (e.target.value && !validateEmail(e.target.value)) {
-                      setEmailError("Please enter a valid email format (e.g., name@example.com).");
-                    } else {
-                      setEmailError("");
-                    }
-                  }}
-                />
-                {emailError && <p style={{ color: '#ef4444', fontSize: '0.875rem', marginTop: '4px' }}>{emailError}</p>}
-              </div>
-              <div className="register-form-group">
+                <label className="register-form-label">New Password *</label>
+                <div className="register-password-container">
                 <label className="register-form-label">New Password *</label>
                 <div className="register-password-container">
                   <input
