@@ -1321,37 +1321,21 @@ function Register() {
                       <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
                         <button
                           type="button"
+                          className="primary-btn"
                           onClick={startScanner}
                           disabled={isScannerActive}
                           style={{
                             padding: "8px 14px",
                             borderRadius: 6,
-                            border: "1px solid rgba(56, 224, 178, 0.3)",
-                            background: isScannerActive ? "rgba(56, 224, 178, 0.08)" : "rgba(56, 224, 178, 0.12)",
-                            color: "#38e0b2",
+                            minWidth: 160,
+                            background: isScannerActive ? "rgba(56, 224, 178, 0.12)" : "rgba(56, 224, 178, 0.18)",
+                            color: "#0f172a",
                             cursor: isScannerActive ? "not-allowed" : "pointer",
                             fontSize: "0.875rem",
-                            fontWeight: 500,
+                            fontWeight: 600,
                           }}
                         >
-                          {isScannerActive ? "Camera Running" : "Start Camera Scan"}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={stopScanner}
-                          disabled={!isScannerActive}
-                          style={{
-                            padding: "8px 14px",
-                            borderRadius: 6,
-                            border: "1px solid rgba(255, 107, 122, 0.35)",
-                            background: "transparent",
-                            color: "#ff6b7a",
-                            cursor: !isScannerActive ? "not-allowed" : "pointer",
-                            fontSize: "0.875rem",
-                            fontWeight: 500,
-                          }}
-                        >
-                          Stop Camera
+                          {isScannerActive ? "Scanning..." : "Scan QR Code"}
                         </button>
                       </div>
                       <div
