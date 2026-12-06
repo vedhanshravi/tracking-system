@@ -1,6 +1,24 @@
-import { useState } from "react";
+import { useState, useRef } from "react";
 import { useNavigate } from "react-router-dom";
+import { Html5Qrcode } from "html5-qrcode";
 import carLogo from "../trackpro-car.svg";
+
+const normalizeScannedUrl = (value) => {
+  if (!value) return "";
+
+  try {
+    const url = new URL(value);
+    return url.href;
+  } catch {
+    if (value.startsWith("/")) {
+      return value;
+    }
+    if (/^[\w-]+(\.[\w-]+)+([\/\\?#].*)?$/.test(value)) {
+      return `https://${value}`;
+    }
+    return "";
+  }
+};
 
 
 function Login() {
@@ -9,7 +27,13 @@ function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [showErrorModal, setShowErrorModal] = useState(false);
+  const [scanResult, setScanResult] = useState("");
+  const [scanError, setScanError] = useState("");
+  const [scanUrl, setScanUrl] = useState("");
+  const [showScanOverlay, setShowScanOverlay] = useState(false);
+  const [isScannerLoading, setIsScannerLoading] = useState(false);
   const navigate = useNavigate();
+  const cameraInputRef = useRef(null);
 
   const validateMobile = (mobile) => {
     const phoneRegex = /^\d{10}$/;
@@ -96,28 +120,66 @@ function Login() {
   };
 
   const handleScan = () => {
-    // Mobile → open native camera directly via hidden file-input with capture=environment.
-    // Desktop → keep existing behaviour (navigate to the scanner landing page).
     const isMobile =
       typeof navigator !== "undefined" &&
       (/Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent) ||
         (window.matchMedia && window.matchMedia("(pointer: coarse)").matches && window.innerWidth <= 900));
 
     if (isMobile) {
-      const input = document.getElementById("scan-camera-input");
-      if (input) input.click();
+      setScanError("");
+      setScanResult("");
+      setScanUrl("");
+      setShowScanOverlay(false);
+      cameraInputRef.current?.click();
       return;
     }
     navigate("/scanner");
   };
 
-  const handleCameraCapture = (e) => {
-    // On mobile after the user captures an image via the camera, fall back to the
-    // scanner page so they can use Google Lens / QR lookup to parse the image.
-    // This preserves the existing functionality path without adding a decoder.
-    if (e.target.files && e.target.files[0]) {
-      navigate("/scanner");
+  const handleCameraCapture = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    setScanResult("");
+    setScanError("");
+    setScanUrl("");
+    setShowScanOverlay(false);
+
+    if (!file) return;
+
+    try {
+      setIsScannerLoading(true);
+      const qrDecoder = new Html5Qrcode("login-qr-scanner-region");
+      const decodedText = await qrDecoder.scanFile(file, true);
+      await qrDecoder.clear();
+
+      const trimmedText = decodedText?.trim();
+      if (!trimmedText) {
+        throw new Error("No QR code found in the captured image.");
+      }
+
+      setScanResult(trimmedText);
+      setScanUrl(normalizeScannedUrl(trimmedText));
+      setShowScanOverlay(true);
+      setScanError("");
+    } catch (err) {
+      console.error("Login QR scan failed", err);
+      setScanError("Unable to read QR code from camera capture. Please try again.");
+      setScanResult("");
+    } finally {
+      setIsScannerLoading(false);
     }
+  };
+
+  const closeScanOverlay = () => {
+    setShowScanOverlay(false);
+    setScanResult("");
+    setScanUrl("");
+  };
+
+  const openScannedLink = () => {
+    if (!scanUrl) return;
+    window.open(scanUrl, "_blank", "noopener,noreferrer");
+    closeScanOverlay();
   };
 
   return (
@@ -139,8 +201,8 @@ function Login() {
             <p>Secure, paperless vehicle tracking, built for modern owners and fleets.</p>
           </div>
 
-          <div className="feature-list">
-            <div className="feature-item">
+            <div className="feature-list">
+              <div className="feature-item">
               <div className="feature-icon">
                 <svg viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M12 3l6 3v5c0 4.66-3.11 8.95-6 9-2.89-.05-6-4.34-6-9V6l6-3z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
@@ -230,17 +292,27 @@ function Login() {
 
               <input
                 id="scan-camera-input"
+                ref={cameraInputRef}
                 type="file"
                 accept="image/*"
                 capture="environment"
                 style={{ position: 'absolute', left: '-9999px', width: '1px', height: '1px', opacity: 0 }}
                 onChange={handleCameraCapture}
               />
+              <div id="login-qr-scanner-region" style={{ display: 'none' }} />
 
               <div className="link-row">
                 <button className="link-btn" type="button" onClick={() => navigate("/reset")}>Forgot Password?</button>
-                <button className="link-btn" type="button" onClick={handleScan}>Vehicle Scanner</button>
+                <button className="link-btn" type="button" onClick={handleScan} disabled={isScannerLoading}>
+                  {isScannerLoading ? "Scanning..." : "Vehicle Scanner"}
+                </button>
               </div>
+
+              {scanError && (
+                <p style={{ color: '#d32f2f', marginTop: 10 }}>
+                  {scanError}
+                </p>
+              )}
 
               <div className="form-actions">
                 <button className="primary-btn" type="submit">Sign In</button>
@@ -252,6 +324,31 @@ function Login() {
           </div>
         </section>
       </div>
+        {showScanOverlay && (
+          <div className="scanner-modal-overlay">
+            <div className="scanner-modal-content">
+              <div className="scanner-result-overlay" style={{ position: 'absolute', bottom: 24, left: 24, right: 24 }}>
+                {scanUrl ? (
+                  <a
+                    className="scanner-result-link"
+                    href={scanUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(event) => {
+                      event.preventDefault();
+                      openScannedLink();
+                    }}
+                  >
+                    <div className="scanner-result-text">{scanResult}</div>
+                  </a>
+                ) : (
+                  <div className="scanner-result-text">{scanResult || "Scanned QR data will appear here."}</div>
+                )}
+              </div>
+              <button className="scanner-close-btn" type="button" onClick={closeScanOverlay}>Close</button>
+            </div>
+          </div>
+        )}
       {showErrorModal && (
         <div className="register-modal-overlay">
           <div className="register-modal-content">
@@ -274,14 +371,6 @@ function Login() {
           </div>
         </div>
       )}
-      <input
-        id="scan-camera-input"
-        type="file"
-        accept="image/*"
-        capture="environment"
-        style={{ display: "none" }}
-        onChange={handleCameraCapture}
-      />
     </div>
   );
 }
