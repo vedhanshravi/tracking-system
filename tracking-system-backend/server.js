@@ -1,4 +1,5 @@
 const pool = require("./config/db");
+const { initializeDatabase } = require("./config/initDatabase");
 const express = require("express");
 const path = require("path");
 const cors = require("cors");
@@ -34,9 +35,18 @@ const qrCodeRoutes = require("./routes/qrCodeRoutes");
 app.use("/qr-codes", qrCodeRoutes);
 
 const PORT = process.env.PORT || 5000;
- 
-app.listen(PORT, () => {
-  console.log(`Server running on port ${PORT}`);
+
+async function startServer() {
+  await initializeDatabase();
+
+  app.listen(PORT, () => {
+    console.log(`Server running on port ${PORT}`);
+  });
+}
+
+startServer().catch((error) => {
+  console.error("Failed to start server:", error.message);
+  process.exit(1);
 });
 
 const authMiddleware = require("./middleware/authMiddleware");
@@ -47,6 +57,3 @@ app.get("/protected", authMiddleware, (req, res) => {
     user: req.user,
   });
 });
-
-// const vehicleRoutes = require("./routes/vehicleRoutes");
-// app.use("/vehicle", vehicleRoutes);
